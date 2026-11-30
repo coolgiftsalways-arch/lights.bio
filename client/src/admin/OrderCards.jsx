@@ -26,6 +26,7 @@ export default function OrderCards({ orders, onOpen }) {
             )}
             <div className="ocard__meta">
               {formatDate(o.createdAt)} · {o.paymentMethod === "cod" ? "COD" : "UPI"}
+              {o.freeGift && " · 🎁 Gift"}
             </div>
           </button>
         </li>

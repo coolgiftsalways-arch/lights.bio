@@ -62,6 +62,8 @@ const orderSchema = new mongoose.Schema(
         amount: { type: Number, required: true }, // total charged, in paise (after any discount)
     subtotal: Number, // before discount, in paise
     discount: { type: Number, default: 0 }, // UPI discount, in paise
+    discountPercent: { type: Number, default: 0 }, // UPI discount % at the time of the order
+    freeGift: { type: Boolean, default: false }, // prepaid campaign: pack a free surprise gift
     delivery: { minDays: Number, maxDays: Number }, // promised delivery window
     paymentMethod: { type: String, enum: ["upi", "cod"], required: true, default: "upi" },
     currency: { type: String, default: "INR" },

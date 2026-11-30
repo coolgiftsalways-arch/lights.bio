@@ -2,6 +2,8 @@ import { useEffect, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 
 import { addToCart, formatPrice, imageUrl, API } from "../cart";
+import { useStoreConfig, upiPercentOf } from "../storeConfig";
+import { priceOrder } from "../pricing";
 
 import "../Style/ProductDetails.css";
 
@@ -16,6 +18,8 @@ export default function ProductDetails() {
   const [allProducts, setAllProducts] = useState([]);
   const [loading, setLoading] = useState(!location.state?.product);
   const [error, setError] = useState("");
+  const storeConfig = useStoreConfig();
+  const upiPercent = upiPercentOf(storeConfig);
 
   /* =====================================
      FETCH SELECTED PRODUCT
@@ -256,7 +260,21 @@ export default function ProductDetails() {
             <span>.</span>
           </h1>
 
-          <p className="product-info__price">{formatPrice(product.price)}</p>
+          {upiPercent > 0 ? (
+            <>
+              <p className="product-info__price">
+                <s className="product-info__mrp">{formatPrice(product.price)}</s>{" "}
+                {formatPrice(priceOrder(product.price, "upi", upiPercent).total)}
+                <span className="product-info__off">{upiPercent}% OFF</span>
+              </p>
+              <p className="product-info__upi">
+                ⚡ Price with UPI payment — {upiPercent}% off applied at checkout
+                {storeConfig.campaign?.gift && " + a FREE surprise gift"}. Not on Cash on Delivery.
+              </p>
+            </>
+          ) : (
+            <p className="product-info__price">{formatPrice(product.price)}</p>
+          )}
 
           <div className="product-info__divider" />
 

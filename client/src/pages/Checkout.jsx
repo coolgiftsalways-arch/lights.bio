@@ -1,15 +1,25 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, Navigate, useLocation } from "react-router-dom";
-import { Truck, BadgePercent, ShoppingBag, ChevronDown } from "lucide-react";
+import { Truck, BadgePercent, ShoppingBag, ChevronDown, Gift } from "lucide-react";
 import CheckoutForm from "../components/CheckoutForm";
 import { getCart, cartTotal, formatPrice, imageUrl } from "../cart";
-import { priceOrder, deliveryDays, deliveryWindow, UPI_DISCOUNT_PERCENT } from "../pricing";
+import { priceOrder, deliveryDays, deliveryWindow } from "../pricing";
+import { useStoreConfig, upiPercentOf } from "../storeConfig";
+import SavingsCelebration from "../components/SavingsCelebration";
 import "../Style/Products.css";
 import "../Style/Cart.css";
 
 export default function Checkout() {
   const { state } = useLocation();
-  const [payment, setPayment] = useState("upi"); // "upi" | "cod"
+  const [chosenPayment, setChosenPayment] = useState("upi"); // "upi" | "cod"
+  const storeConfig = useStoreConfig();
+  const upiPercent = upiPercentOf(storeConfig);
+  const codEnabled = storeConfig.payment?.cod?.enabled !== false;
+  const campaign = storeConfig.campaign;
+  // UPI-only store (COD_ENABLED=false on the server): always UPI
+  const payment = codEnabled ? chosenPayment : "upi";
+  const [celebration, setCelebration] = useState(0); // bump to replay the "you saved" confetti
+  const celebrated = useRef(false);
   const [showSummary, setShowSummary] = useState(false); // phones: summary collapsed at the top
 
   // Accept both cart items ({ productId, image }) and full products from "Buy Now" ({ _id, images })
@@ -21,9 +31,27 @@ export default function Checkout() {
     quantity: Number(i.quantity) || 1,
   }));
 
+  const subtotal = cartTotal(items);
+  const upiSaving = priceOrder(subtotal, "upi", upiPercent).discount;
+
+  // UPI is pre-selected, so celebrate its saving once when the page opens (after the offer % loads).
+  useEffect(() => {
+    if (celebrated.current || upiSaving <= 0 || !storeConfig.loaded) return undefined;
+    const timer = setTimeout(() => {
+      celebrated.current = true;
+      setCelebration((n) => n + 1);
+    }, 700);
+    return () => clearTimeout(timer);
+  }, [upiSaving, storeConfig.loaded]);
+
+  const setPayment = (method) => {
+    setChosenPayment(method);
+    if (method === "upi" && payment !== "upi" && upiSaving > 0) setCelebration((n) => n + 1);
+  };
+
   if (items.length === 0) return <Navigate to="/cart" replace />;
 
-  const price = priceOrder(cartTotal(items), payment);
+  const price = priceOrder(subtotal, payment, upiPercent);
   const count = items.reduce((n, i) => n + i.quantity, 0);
 
   return (
@@ -58,7 +86,7 @@ export default function Checkout() {
                 </ul>
                 {price.discount > 0 && (
                   <div className="summary__row summary__row--discount">
-                    <span><BadgePercent size={15} /> UPI discount ({UPI_DISCOUNT_PERCENT}%)</span>
+                    <span><BadgePercent size={15} /> UPI discount ({upiPercent}%)</span>
                     <span>−{formatPrice(price.discount)}</span>
                   </div>
                 )}
@@ -89,8 +117,14 @@ export default function Checkout() {
             </div>
             {price.discount > 0 && (
               <div className="summary__row summary__row--discount">
-                <span><BadgePercent size={15} /> UPI discount ({UPI_DISCOUNT_PERCENT}%)</span>
+                <span><BadgePercent size={15} /> UPI discount ({upiPercent}%)</span>
                 <span>−{formatPrice(price.discount)}</span>
+              </div>
+            )}
+            {payment === "upi" && campaign?.gift && (
+              <div className="summary__row summary__row--discount">
+                <span><Gift size={15} /> Surprise gift</span>
+                <span>FREE</span>
               </div>
             )}
             <div className="summary__row">
@@ -110,7 +144,8 @@ export default function Checkout() {
             </p>
             {payment === "cod" && (
               <p className="summary__nudge">
-                Pay by UPI to save {formatPrice(priceOrder(price.subtotal, "upi").discount)} and get it faster.
+                Pay by UPI to save {formatPrice(upiSaving)} ({upiPercent}% off)
+                {campaign?.gift ? ", get a free surprise gift" : ""} and get it faster.
               </p>
             )}
 
@@ -120,6 +155,15 @@ export default function Checkout() {
           </aside>
         </div>
       </div>
+
+      {celebration > 0 && payment === "upi" && upiSaving > 0 && (
+        <SavingsCelebration
+          key={celebration}
+          amount={formatPrice(upiSaving)}
+          percent={upiPercent}
+          onDone={() => setCelebration(0)}
+        />
+      )}
     </section>
   );
 }

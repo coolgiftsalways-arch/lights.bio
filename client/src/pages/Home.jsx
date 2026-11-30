@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 
 import Hero from "../components/Hero";
+import OfferGiftBox from "../components/OfferGiftBox";
 import "../Style/Home.css";
 
 /* =========================================
@@ -246,6 +247,12 @@ export default function Home() {
           </div>
         </div>
       </section>
+
+      {/* =====================================
+          UPI OFFER GIFT BOX (only while the campaign is on)
+      ===================================== */}
+
+      <OfferGiftBox />
 
       {/* =====================================
           BLOG SECTION

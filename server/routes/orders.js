@@ -4,7 +4,7 @@ const mongoose = require("mongoose");
 const Razorpay = require("razorpay");
 const Product = require("../models/Product");
 const Order = require("../models/Order");
-const { priceOrder } = require("../config/pricing");
+const { priceOrder, isCodEnabled, activeCampaign } = require("../config/pricing");
 const rateLimit = require("express-rate-limit");
 const shiprocket = require("../services/shiprocket");
 const { sendOrderConfirmation } = require("../services/mailer");
@@ -84,6 +84,10 @@ router.post("/checkout", async (req, res) => {
   const { items, customer, shippingAddress } = req.body;
   const paymentMethod = req.body.paymentMethod === "cod" ? "cod" : "upi";
 
+  if (paymentMethod === "cod" && !isCodEnabled()) {
+    return res.status(400).json({ message: "Cash on Delivery isn't available right now. Please pay by UPI." });
+  }
+
   if (!Array.isArray(items) || items.length === 0 || items.length > 20) {
     return res.status(400).json({ message: "Your cart is empty." });
   }
@@ -104,10 +108,15 @@ router.post("/checkout", async (req, res) => {
   }
 
   const subtotal = orderItems.reduce((sum, i) => sum + i.price * i.quantity, 0);
-  // UPI gets 10% off + faster delivery; COD pays full price + slower delivery (see config/pricing.js)
-  const { discount, total: amount, delivery } = priceOrder(subtotal, paymentMethod);
+  // UPI gets UPI_DISCOUNT_PERCENT off + faster delivery; COD pays full price + slower delivery (see config/pricing.js)
+  const { discount, discountPercent, total: amount, delivery } = priceOrder(subtotal, paymentMethod);
+  // Prepaid campaign: a free surprise gift in every UPI parcel
+  const campaign = paymentMethod === "upi" ? activeCampaign() : null;
+  const freeGift = Boolean(campaign?.gift);
 
-  const order = new Order({ items: orderItems, customer, shippingAddress, amount, subtotal, discount, delivery, paymentMethod });
+  const order = new Order({
+    items: orderItems, customer, shippingAddress, amount, subtotal, discount, discountPercent, freeGift, delivery, paymentMethod,
+  });
   try {
     await order.validate();
   } catch (err) {
@@ -124,13 +133,13 @@ router.post("/checkout", async (req, res) => {
     order.seenByAdmin = false;
     await order.save();
     sendOrderConfirmation(order); // order confirmation email (background)
-    return res.status(201).json({ orderId: order._id, paymentMethod, amount, subtotal, discount, delivery });
+    return res.status(201).json({ orderId: order._id, paymentMethod, amount, subtotal, discount, discountPercent, delivery });
   }
 
   // ----- UPI: fixed-amount Razorpay payment link for this order -----
   const description = (
     "lights.bio — " +
-    orderItems.map((i) => `${i.name} x${i.quantity}`).join(", ") + (discount ? " (10% UPI discount applied)" : "")
+    orderItems.map((i) => `${i.name} x${i.quantity}`).join(", ") + (discount ? ` (${discountPercent}% UPI discount applied)` : "") + (freeGift ? " + free gift" : "")
   ).slice(0, 250);
 
   try {
@@ -166,6 +175,8 @@ router.post("/checkout", async (req, res) => {
     amount,
     subtotal,
     discount,
+    discountPercent,
+    freeGift,
     delivery,
     paymentUrl: order.paymentUrl,
     qrImage: order.qrImage || null,
@@ -269,6 +280,8 @@ router.post("/track", trackLimiter, async (req, res) => {
     amount: order.amount,
     subtotal: order.subtotal,
     discount: order.discount,
+    discountPercent: order.discountPercent,
+    freeGift: order.freeGift,
     delivery: order.delivery,
     createdAt: order.createdAt,
     placedAt: order.placedAt,
@@ -301,7 +314,7 @@ router.get("/:id/status", async (req, res) => {
 router.get("/:id", async (req, res) => {
   if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).json({ message: "Order not found" });
   const order = await Order.findById(req.params.id)
-       .select("items amount subtotal discount delivery currency status paymentMethod createdAt placedAt shipping.awb shipping.courier shipping.trackUrl shipping.status shipping.etd")
+       .select("items amount subtotal discount discountPercent freeGift delivery currency status paymentMethod createdAt placedAt shipping.awb shipping.courier shipping.trackUrl shipping.status shipping.etd")
     .populate("items.product", "images");
   if (!order) return res.status(404).json({ message: "Order not found" });
   res.json(order);

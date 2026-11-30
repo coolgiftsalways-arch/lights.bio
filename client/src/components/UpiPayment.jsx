@@ -43,6 +43,22 @@ export default function UpiPayment({ order, onCancel }) {
     <div className="co upi">
       <h2>Pay {formatPrice(order.amount)}</h2>
 
+      {(order.discount > 0 || order.freeGift) && (
+        <div className="co-upi-offer co-upi-offer--active upi__offer">
+          <strong>🎉 Your UPI offer is applied</strong>
+          <ul>
+            {order.discount > 0 && (
+              <li>
+                <b>{order.discountPercent ? `${order.discountPercent}% OFF` : "UPI discount"}</b> — you save {formatPrice(order.discount)}
+                {order.subtotal ? <> (<s>{formatPrice(order.subtotal)}</s> → {formatPrice(order.amount)})</> : null}
+              </li>
+            )}
+            {order.freeGift && <li>🎁 <b>FREE surprise gift</b> packed in your parcel</li>}
+          </ul>
+          <small>Complete the UPI payment within 1 hour to keep the offer.</small>
+        </div>
+      )}
+
       <p className="upi__hint">Scan with your phone camera to open the payment page, then pay with any UPI app.</p>
 
       <div className="upi__qrbox">

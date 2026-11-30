@@ -681,3 +681,29 @@
   text-align: center;
 }
 .receipt__eta strong { color: #fff; }
+/* UPI offer price */
+.product-info__mrp {
+     color: #9aa093;
+     font-size: 0.8em;
+}
+
+.product-info__off {
+     display: inline-block;
+     margin-left: 10px;
+     padding: 3px 9px;
+     border-radius: 999px;
+     background: #d6ff75;
+     color: #10140f;
+     font-size: 12px;
+     font-weight: 700;
+     letter-spacing: 0.5px;
+     vertical-align: middle;
+}
+
+.product-info__upi {
+     margin-top: 10px;
+     color: #3f7d20;
+     font-size: 13px;
+     font-weight: 600;
+     line-height: 1.5;
+}

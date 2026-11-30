@@ -149,6 +149,12 @@ app.use("/api/admin", require("./routes/admin"));
 app.use("/api/delivery", require("./routes/delivery"));
 app.use("/api/pincode", require("./routes/pincode"));
 
+// Store settings for the storefront: UPI discount %, COD on/off, offer campaign (see config/pricing.js)
+app.get("/api/store/config", (req, res) => {
+  res.set("Cache-Control", "public, max-age=60");
+  res.json(require("./config/pricing").publicStoreConfig());
+});
+
 // ==========================================
 // HEALTH CHECK
 // ==========================================

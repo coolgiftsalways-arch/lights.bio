@@ -2,7 +2,8 @@ import { useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Smartphone, Banknote, Plus, MapPin } from "lucide-react";
 import { API, cartTotal, formatPrice } from "../cart";
-import { priceOrder, deliveryDays, UPI_DISCOUNT_PERCENT } from "../pricing";
+import { priceOrder, deliveryDays } from "../pricing";
+import { useStoreConfig, upiPercentOf } from "../storeConfig";
 import UpiPayment from "./UpiPayment";
 import "../Style/CheckoutForm.css";
 
@@ -37,11 +38,15 @@ function validate(f) {
 export default function CheckoutForm({ items, payment: paymentProp, onPaymentChange }) {
   const [form, setForm] = useState(EMPTY);
   const [ownPayment, setOwnPayment] = useState("upi"); // used if the parent doesn't control it
-  const payment = paymentProp ?? ownPayment;
+  const storeConfig = useStoreConfig();
+  const upiPercent = upiPercentOf(storeConfig);
+  const codEnabled = storeConfig.payment?.cod?.enabled !== false;
+  const campaign = storeConfig.campaign;
+  const payment = codEnabled ? paymentProp ?? ownPayment : "upi"; // UPI-only store: always UPI
   const setPayment = onPaymentChange ?? setOwnPayment;
   const subtotal = cartTotal(items || []);
-  const upiPrice = priceOrder(subtotal, "upi");
-  const codPrice = priceOrder(subtotal, "cod");
+  const upiPrice = priceOrder(subtotal, "upi", upiPercent);
+  const codPrice = priceOrder(subtotal, "cod", upiPercent);
   const [errors, setErrors] = useState({});
   const [serverError, setServerError] = useState("");
   const [loading, setLoading] = useState(false);
@@ -190,13 +195,13 @@ export default function CheckoutForm({ items, payment: paymentProp, onPaymentCha
       </div>
 
       <h2>Payment method</h2>
-      <div className="co-pay">
+      <div className={`co-pay ${codEnabled ? "" : "co-pay--upi-only"}`}>
         <label className={`co-pay__option ${payment === "upi" ? "co-pay__option--active" : ""}`}>
           <input type="radio" name="payment" value="upi" checked={payment === "upi"} onChange={() => setPayment("upi")} />
           <Smartphone size={22} />
           <span>
             <strong>
-              UPI {upiPrice.discount > 0 && <em className="co-pay__save">Save {UPI_DISCOUNT_PERCENT}%</em>}
+              UPI {upiPrice.discount > 0 && <em className="co-pay__save">Save {upiPercent}%</em>}
             </strong>
             <small>
               {upiPrice.discount > 0 ? <><s>{formatPrice(subtotal)}</s> {formatPrice(upiPrice.total)}</> : formatPrice(upiPrice.total)}
@@ -204,6 +209,22 @@ export default function CheckoutForm({ items, payment: paymentProp, onPaymentCha
             </small>
           </span>
         </label>
+        {(upiPrice.discount > 0 || campaign?.gift) && (
+          <div className={`co-upi-offer ${payment === "upi" ? "co-upi-offer--active" : ""}`}>
+            <strong>{payment === "upi" ? "🎉 Included with your UPI payment:" : "Pay by UPI and get:"}</strong>
+            <ul>
+              {upiPrice.discount > 0 && (
+                <li>
+                  <b>{upiPercent}% OFF</b> — you save {formatPrice(upiPrice.discount)}
+                </li>
+              )}
+              {campaign?.gift && <li>🎁 <b>FREE surprise gift</b> in your parcel</li>}
+              <li>⚡ Faster delivery ({deliveryDays("upi")})</li>
+            </ul>
+            <small>Offer valid only on UPI payments{codEnabled ? " — not on Cash on Delivery" : ""}.</small>
+          </div>
+        )}
+        {codEnabled && (
         <label className={`co-pay__option ${payment === "cod" ? "co-pay__option--active" : ""}`}>
           <input type="radio" name="payment" value="cod" checked={payment === "cod"} onChange={() => setPayment("cod")} />
           <Banknote size={22} />
@@ -214,6 +235,7 @@ export default function CheckoutForm({ items, payment: paymentProp, onPaymentCha
             </small>
           </span>
         </label>
+        )}
       </div>
 
       {serverError && <p className="co-server-error">{serverError}</p>}

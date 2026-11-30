@@ -9,6 +9,7 @@ import "./index.css";
 // COMPONENTS
 import Navbar from "./components/Navbar";
 import Footer from "./components/Footer";
+import OfferPopup from "./components/OfferPopup";
 
 // MAIN PAGES
 import Home from "./pages/Home";
@@ -191,6 +192,9 @@ export default function App() {
 
       {/* FOOTER */}
       {!isAdmin && <Footer />}
+
+      {/* UPI OFFER POPUP (homepage, first visit, while the campaign is on) */}
+      {!isAdmin && <OfferPopup />}
     </>
   );
 }

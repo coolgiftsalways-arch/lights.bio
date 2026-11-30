@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 
 import { getCart, cartCount, onCartChange } from "../cart";
+import { useStoreConfig } from "../storeConfig";
 import "../Style/Navbar.css";
 
 // PREMIUM INDIA-FOCUSED BRAND TICKER
@@ -88,6 +89,13 @@ export default function Navbar() {
     );
   };
 
+  // UPI offer campaign (server/.env) — its banner takes turns with the ticker items
+  const { campaign } = useStoreConfig();
+  const offerBanner = campaign?.banner || "";
+  const ticker = offerBanner
+    ? tickerItems.flatMap((item) => [{ text: offerBanner, offer: true }, { text: item }])
+    : tickerItems.map((item) => ({ text: item }));
+
   return (
     <header className="navbar">
       {/* TOP INFINITE TICKER */}
@@ -99,10 +107,13 @@ export default function Navbar() {
               key={group}
               aria-hidden={group === 1}
             >
-              {tickerItems.map((item, index) => (
-                <span className="navbar__ticker-item" key={index}>
-                  <span className="ticker-star">✳</span>
-                  {item}
+              {ticker.map((item, index) => (
+                <span
+                  className={`navbar__ticker-item ${item.offer ? "navbar__ticker-item--offer" : ""}`}
+                  key={index}
+                >
+                  <span className="ticker-star">{item.offer ? "🎁" : "✳"}</span>
+                  {item.text}
                 </span>
               ))}
             </div>

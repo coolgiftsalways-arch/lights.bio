@@ -838,3 +838,63 @@
 @media (max-width: 380px) {
   .co-row { grid-template-columns: 1fr; } /* very small phones: one per line */
 }
+/* UPI offer perks under the UPI payment option */
+.co-upi-offer {
+  grid-column: 1 / -1; /* full width, below the payment options */
+  order: 1;
+  padding: 14px 16px;
+  border: 1px dashed rgba(63, 125, 32, 0.45);
+  border-radius: 3px;
+  background: rgba(214, 255, 117, 0.16);
+  color: #1d2b17;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.co-upi-offer--active {
+  border-style: solid;
+  border-color: #3f7d20;
+  background: rgba(214, 255, 117, 0.32);
+  animation: co-upi-offer-pop 0.45s cubic-bezier(0.2, 1.4, 0.4, 1);
+}
+
+.co-upi-offer ul {
+  margin: 6px 0;
+  padding: 0;
+  list-style: none;
+}
+
+.co-upi-offer li {
+  padding: 2px 0;
+}
+
+.co-upi-offer b {
+  color: #2f5d18;
+}
+
+.co-upi-offer small {
+  display: block;
+  color: #5d6b63;
+  font-size: 12px;
+}
+
+@keyframes co-upi-offer-pop {
+  from { transform: scale(0.97); }
+  to { transform: scale(1); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .co-upi-offer--active {
+    animation: none;
+  }
+}
+
+/* UPI-only store (COD switched off) */
+.co-pay--upi-only {
+  grid-template-columns: 1fr;
+}
+
+.upi__offer {
+  margin-bottom: 18px;
+  text-align: left;
+}

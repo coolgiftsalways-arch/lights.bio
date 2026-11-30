@@ -405,11 +405,21 @@ export default function OrderResult({ success = false }) {
 
             {order.discount > 0 && (
               <div className="receipt__line">
-                <span>UPI discount</span>
+                <span>
+                  UPI discount{order.discountPercent ? ` (${order.discountPercent}%)` : ""}
+                </span>
 
                 <span className="receipt__save">
                   −{formatPrice(order.discount)}
                 </span>
+              </div>
+            )}
+
+            {order.freeGift && (
+              <div className="receipt__line">
+                <span>🎁 Free surprise gift</span>
+
+                <span className="receipt__save">FREE</span>
               </div>
             )}
 
