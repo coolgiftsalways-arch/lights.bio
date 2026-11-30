@@ -26,3 +26,17 @@ What customers see while the campaign is on:
 - Discount % and free gift on the order confirmation page, the confirmation email and the admin order view
 
 `GET /api/store/config` returns these settings to the storefront.
+
+## Admin panel (`/admin`)
+
+Log in with `ADMIN_EMAIL` / `ADMIN_PASSWORD` from `server/.env` (plus `JWT_SECRET`).
+
+- **Dashboard** – today's sales, revenue, orders, customers, COD to collect, 14-day revenue chart,
+  order status counts, recent orders and low stock
+- **Orders**, **Products**, **Subscribers** – as before (new-order count shown on the Orders menu item)
+- **Customers** – everyone who has ordered, grouped by mobile number: search, New / Returning filters,
+  sorting, order history per customer and CSV export
+- **Coupons** – create % or ₹ off codes with minimum order, max discount, UPI-only / COD-only,
+  start / end dates, total and per-customer limits; pause, edit or delete them.
+  Customers enter the code at checkout. The coupon comes off first, then the UPI offer % is applied.
+- **Light / dark mode** switch at the bottom of the sidebar (and in the phone top bar)

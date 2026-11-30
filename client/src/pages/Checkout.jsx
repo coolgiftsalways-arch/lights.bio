@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, Navigate, useLocation } from "react-router-dom";
-import { Truck, BadgePercent, ShoppingBag, ChevronDown, Gift } from "lucide-react";
+import { Truck, BadgePercent, ShoppingBag, ChevronDown, Gift, TicketPercent } from "lucide-react";
 import CheckoutForm from "../components/CheckoutForm";
 import { getCart, cartTotal, formatPrice, imageUrl } from "../cart";
-import { priceOrder, deliveryDays, deliveryWindow } from "../pricing";
+import { priceOrder, couponFor, deliveryDays, deliveryWindow } from "../pricing";
 import { useStoreConfig, upiPercentOf } from "../storeConfig";
 import SavingsCelebration from "../components/SavingsCelebration";
 import "../Style/Products.css";
@@ -20,6 +20,7 @@ export default function Checkout() {
   const payment = codEnabled ? chosenPayment : "upi";
   const [celebration, setCelebration] = useState(0); // bump to replay the "you saved" confetti
   const celebrated = useRef(false);
+  const [coupon, setCoupon] = useState(null); // { code, description, paymentMethod, discount }
   const [showSummary, setShowSummary] = useState(false); // phones: summary collapsed at the top
 
   // Accept both cart items ({ productId, image }) and full products from "Buy Now" ({ _id, images })
@@ -51,7 +52,13 @@ export default function Checkout() {
 
   if (items.length === 0) return <Navigate to="/cart" replace />;
 
-  const price = priceOrder(subtotal, payment, upiPercent);
+  const price = priceOrder(subtotal, payment, upiPercent, couponFor(coupon, payment));
+  const couponRow = price.couponDiscount > 0 && (
+    <div className="summary__row summary__row--discount">
+      <span><TicketPercent size={15} /> Coupon {coupon.code}</span>
+      <span>−{formatPrice(price.couponDiscount)}</span>
+    </div>
+  );
   const count = items.reduce((n, i) => n + i.quantity, 0);
 
   return (
@@ -84,6 +91,7 @@ export default function Checkout() {
                     </li>
                   ))}
                 </ul>
+                {couponRow}
                 {price.discount > 0 && (
                   <div className="summary__row summary__row--discount">
                     <span><BadgePercent size={15} /> UPI discount ({upiPercent}%)</span>
@@ -97,7 +105,7 @@ export default function Checkout() {
             </p>
           </div>
 
-          <CheckoutForm items={items} payment={payment} onPaymentChange={setPayment} />
+          <CheckoutForm items={items} payment={payment} onPaymentChange={setPayment} coupon={coupon} onCouponChange={setCoupon} />
 
           <aside className="summary">
             <h2>Your order</h2>
@@ -115,6 +123,7 @@ export default function Checkout() {
               <span>Subtotal</span>
               <span>{formatPrice(price.subtotal)}</span>
             </div>
+            {couponRow}
             {price.discount > 0 && (
               <div className="summary__row summary__row--discount">
                 <span><BadgePercent size={15} /> UPI discount ({upiPercent}%)</span>
@@ -144,7 +153,7 @@ export default function Checkout() {
             </p>
             {payment === "cod" && (
               <p className="summary__nudge">
-                Pay by UPI to save {formatPrice(upiSaving)} ({upiPercent}% off)
+                Pay by UPI to save {formatPrice(priceOrder(subtotal, "upi", upiPercent, couponFor(coupon, "upi")).discount)} ({upiPercent}% off)
                 {campaign?.gift ? ", get a free surprise gift" : ""} and get it faster.
               </p>
             )}

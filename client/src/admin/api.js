@@ -43,3 +43,21 @@ export const STATUS_META = {
 
 export const formatDate = (d) =>
   new Date(d).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+
+// Downloads a file (e.g. CSV export) from /api/admin/* — needs the token, so a plain link won't work
+export async function adminDownload(path, filename) {
+  const res = await fetch(`${API}/admin${path}`, { headers: { Authorization: `Bearer ${getToken()}` } });
+  if (res.status === 401) {
+    logout();
+    throw new Error("Session expired");
+  }
+  if (!res.ok) throw new Error("Export failed. Please try again.");
+  const url = URL.createObjectURL(await res.blob());
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}

@@ -2,7 +2,8 @@ import { useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Smartphone, Banknote, Plus, MapPin } from "lucide-react";
 import { API, cartTotal, formatPrice } from "../cart";
-import { priceOrder, deliveryDays } from "../pricing";
+import { priceOrder, couponFor, deliveryDays } from "../pricing";
+import CouponBox from "./CouponBox";
 import { useStoreConfig, upiPercentOf } from "../storeConfig";
 import UpiPayment from "./UpiPayment";
 import "../Style/CheckoutForm.css";
@@ -35,7 +36,8 @@ function validate(f) {
 
 // items: [{ productId, quantity }]
 // payment / onPaymentChange come from the Checkout page so its summary can show the right price
-export default function CheckoutForm({ items, payment: paymentProp, onPaymentChange }) {
+// coupon / onCouponChange: optional coupon from the Checkout page ({ code, paymentMethod, discount })
+export default function CheckoutForm({ items, payment: paymentProp, onPaymentChange, coupon = null, onCouponChange }) {
   const [form, setForm] = useState(EMPTY);
   const [ownPayment, setOwnPayment] = useState("upi"); // used if the parent doesn't control it
   const storeConfig = useStoreConfig();
@@ -45,8 +47,8 @@ export default function CheckoutForm({ items, payment: paymentProp, onPaymentCha
   const payment = codEnabled ? paymentProp ?? ownPayment : "upi"; // UPI-only store: always UPI
   const setPayment = onPaymentChange ?? setOwnPayment;
   const subtotal = cartTotal(items || []);
-  const upiPrice = priceOrder(subtotal, "upi", upiPercent);
-  const codPrice = priceOrder(subtotal, "cod", upiPercent);
+  const upiPrice = priceOrder(subtotal, "upi", upiPercent, couponFor(coupon, "upi"));
+  const codPrice = priceOrder(subtotal, "cod", upiPercent, couponFor(coupon, "cod"));
   const [errors, setErrors] = useState({});
   const [serverError, setServerError] = useState("");
   const [loading, setLoading] = useState(false);
@@ -125,6 +127,7 @@ export default function CheckoutForm({ items, payment: paymentProp, onPaymentCha
             city: form.city, state: form.state, pincode: form.pincode,
           },
           paymentMethod: payment,
+          couponCode: couponFor(coupon, payment) > 0 ? coupon.code : undefined,
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -194,6 +197,8 @@ export default function CheckoutForm({ items, payment: paymentProp, onPaymentCha
         </label>
       </div>
 
+      {onCouponChange && <CouponBox items={items || []} coupon={coupon} onChange={onCouponChange} payment={payment} />}
+
       <h2>Payment method</h2>
       <div className={`co-pay ${codEnabled ? "" : "co-pay--upi-only"}`}>
         <label className={`co-pay__option ${payment === "upi" ? "co-pay__option--active" : ""}`}>
@@ -231,7 +236,7 @@ export default function CheckoutForm({ items, payment: paymentProp, onPaymentCha
           <span>
             <strong>Cash on Delivery</strong>
             <small>
-              {formatPrice(codPrice.total)} (full price) · Delivery: {deliveryDays("cod")}
+              {formatPrice(codPrice.total)} {codPrice.couponDiscount > 0 ? "(coupon applied)" : "(full price)"} · Delivery: {deliveryDays("cod")}
             </small>
           </span>
         </label>

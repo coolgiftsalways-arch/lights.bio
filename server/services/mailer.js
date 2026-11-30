@@ -69,6 +69,7 @@ function orderEmail(order) {
 
       <table role="presentation" width="100%" style="border-collapse:collapse;font-size:14px;">
         ${rows}
+        ${order.coupon?.discount > 0 ? `<tr><td style="padding:8px 0;color:#3f7d20;">Coupon ${esc(order.coupon.code)}</td><td style="padding:8px 0;text-align:right;color:#3f7d20;">−${rupees(order.coupon.discount)}</td></tr>` : ""}
         ${order.discount > 0 ? `<tr><td style="padding:8px 0;color:#3f7d20;">UPI discount${order.discountPercent ? ` (${order.discountPercent}%)` : ""}</td><td style="padding:8px 0;text-align:right;color:#3f7d20;">−${rupees(order.discount)}</td></tr>` : ""}
         ${order.freeGift ? `<tr><td style="padding:8px 0;color:#3f7d20;">🎁 Free surprise gift</td><td style="padding:8px 0;text-align:right;color:#3f7d20;">FREE</td></tr>` : ""}
         <tr><td style="padding:12px 0;font-weight:bold;font-size:16px;">Total</td><td style="padding:12px 0;text-align:right;font-weight:bold;font-size:16px;">${rupees(order.amount)}</td></tr>
@@ -102,6 +103,7 @@ function orderEmail(order) {
     `Thank you for your order #${id}!`,
     "",
     ...order.items.map((i) => `${i.name} x${i.quantity} — ${rupees(i.price * i.quantity)}`),
+    order.coupon?.discount > 0 ? `Coupon ${order.coupon.code}: −${rupees(order.coupon.discount)}` : "",
     order.discount > 0 ? `UPI discount${order.discountPercent ? ` (${order.discountPercent}%)` : ""}: −${rupees(order.discount)}` : "",
     order.freeGift ? "Free surprise gift: included 🎁" : "",
     `Total: ${rupees(order.amount)}`,

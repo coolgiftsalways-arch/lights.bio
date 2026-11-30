@@ -8,6 +8,7 @@ const { priceOrder, isCodEnabled, activeCampaign } = require("../config/pricing"
 const rateLimit = require("express-rate-limit");
 const shiprocket = require("../services/shiprocket");
 const { sendOrderConfirmation } = require("../services/mailer");
+const { checkCoupon, couponDiscountFor, countCouponUse, normalizeCode } = require("../services/coupons");
 
 const router = express.Router();
 
@@ -47,6 +48,8 @@ async function markPaid(orderId, paymentId) {
   const outOfStock = await reserveStock(order.items);
   if (outOfStock) console.warn(`Stock ran out for ${outOfStock.name} on PAID order ${order._id} — handle manually.`);
 
+  countCouponUse(order.coupon?.code, 1);
+
   // Order confirmation email (runs in the background; never blocks or breaks the order)
   sendOrderConfirmation(order);
 
@@ -76,7 +79,47 @@ async function syncPayment(order) {
   }
 }
 
+// Looks up real prices from the DB — never trust prices sent by the browser.
+// Returns { orderItems, subtotal } or { error }.
+async function resolveCart(items) {
+  if (!Array.isArray(items) || items.length === 0 || items.length > 20) return { error: "Your cart is empty." };
+  const orderItems = [];
+  for (const { productId, quantity } of items) {
+    const qty = Number(quantity);
+    if (!mongoose.isValidObjectId(productId) || !Number.isInteger(qty) || qty < 1 || qty > 10) {
+      return { error: "Invalid cart item." };
+    }
+    const product = await Product.findOne({ _id: productId, active: true });
+    if (!product) return { error: "A product in your cart is no longer available." };
+    if (product.stock < qty) return { error: `${product.name} is sold out or has only ${product.stock} left.` };
+    orderItems.push({ product: product._id, name: product.name, price: product.price, quantity: qty });
+  }
+  const subtotal = orderItems.reduce((sum, i) => sum + i.price * i.quantity, 0);
+  return { orderItems, subtotal };
+}
+
 // ---------- routes ----------
+
+const couponLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 40, // stops people guessing coupon codes
+  message: { message: "Too many tries. Please wait a few minutes and try again." },
+});
+
+// POST /api/orders/coupon  { code, items: [{ productId, quantity }] }
+// Checks a coupon typed at checkout and says how much it takes off.
+router.post("/coupon", couponLimiter, async (req, res) => {
+  const cart = await resolveCart(req.body?.items);
+  if (cart.error) return res.status(400).json({ message: cart.error });
+  const { coupon, error } = await checkCoupon(req.body?.code, { subtotal: cart.subtotal });
+  if (error) return res.status(400).json({ message: error });
+  res.json({
+    code: coupon.code,
+    description: coupon.description,
+    paymentMethod: coupon.paymentMethod, // "any" | "upi" | "cod"
+    discount: couponDiscountFor(coupon, cart.subtotal),
+  });
+});
 
 // POST /api/orders/checkout
 // body: { items: [{ productId, quantity }], customer: {...}, shippingAddress: {...}, paymentMethod: "upi" | "cod" }
@@ -88,34 +131,33 @@ router.post("/checkout", async (req, res) => {
     return res.status(400).json({ message: "Cash on Delivery isn't available right now. Please pay by UPI." });
   }
 
-  if (!Array.isArray(items) || items.length === 0 || items.length > 20) {
-    return res.status(400).json({ message: "Your cart is empty." });
+  const cart = await resolveCart(items);
+  if (cart.error) return res.status(400).json({ message: cart.error });
+  const { orderItems, subtotal } = cart;
+
+  // Optional coupon (checked again here with the payment method and mobile number)
+  let coupon = null;
+  if (normalizeCode(req.body.couponCode)) {
+    const phone = String(customer?.phone || "").replace(/\D/g, "").replace(/^(91|0)(?=\d{10}$)/, "");
+    const result = await checkCoupon(req.body.couponCode, { subtotal, method: paymentMethod, phone });
+    if (result.error) return res.status(400).json({ message: result.error });
+    coupon = result.coupon;
   }
 
-  // Look up real prices from the DB — never trust prices sent by the browser.
-  const orderItems = [];
-  for (const { productId, quantity } of items) {
-    const qty = Number(quantity);
-    if (!mongoose.isValidObjectId(productId) || !Number.isInteger(qty) || qty < 1 || qty > 10) {
-      return res.status(400).json({ message: "Invalid cart item." });
-    }
-    const product = await Product.findOne({ _id: productId, active: true });
-    if (!product) return res.status(400).json({ message: "A product in your cart is no longer available." });
-    if (product.stock < qty) {
-      return res.status(400).json({ message: `${product.name} is sold out or has only ${product.stock} left.` });
-    }
-    orderItems.push({ product: product._id, name: product.name, price: product.price, quantity: qty });
-  }
-
-  const subtotal = orderItems.reduce((sum, i) => sum + i.price * i.quantity, 0);
-  // UPI gets UPI_DISCOUNT_PERCENT off + faster delivery; COD pays full price + slower delivery (see config/pricing.js)
-  const { discount, discountPercent, total: amount, delivery } = priceOrder(subtotal, paymentMethod);
+  // Coupon first, then UPI gets UPI_DISCOUNT_PERCENT off + faster delivery;
+  // COD pays full price + slower delivery (see config/pricing.js)
+  const { couponDiscount, discount, discountPercent, total: amount, delivery } = priceOrder(
+    subtotal,
+    paymentMethod,
+    couponDiscountFor(coupon, subtotal)
+  );
   // Prepaid campaign: a free surprise gift in every UPI parcel
   const campaign = paymentMethod === "upi" ? activeCampaign() : null;
   const freeGift = Boolean(campaign?.gift);
 
   const order = new Order({
     items: orderItems, customer, shippingAddress, amount, subtotal, discount, discountPercent, freeGift, delivery, paymentMethod,
+    coupon: coupon ? { code: coupon.code, discount: couponDiscount } : undefined,
   });
   try {
     await order.validate();
@@ -132,14 +174,15 @@ router.post("/checkout", async (req, res) => {
     order.placedAt = new Date();
     order.seenByAdmin = false;
     await order.save();
+    countCouponUse(order.coupon?.code, 1);
     sendOrderConfirmation(order); // order confirmation email (background)
-    return res.status(201).json({ orderId: order._id, paymentMethod, amount, subtotal, discount, discountPercent, delivery });
+    return res.status(201).json({ orderId: order._id, paymentMethod, amount, subtotal, discount, discountPercent, couponDiscount, delivery });
   }
 
   // ----- UPI: fixed-amount Razorpay payment link for this order -----
   const description = (
     "lights.bio — " +
-    orderItems.map((i) => `${i.name} x${i.quantity}`).join(", ") + (discount ? ` (${discountPercent}% UPI discount applied)` : "") + (freeGift ? " + free gift" : "")
+    orderItems.map((i) => `${i.name} x${i.quantity}`).join(", ") + (discount ? ` (${discountPercent}% UPI discount applied)` : "") + (freeGift ? " + free gift" : "") + (coupon ? ` (coupon ${coupon.code})` : "")
   ).slice(0, 250);
 
   try {
@@ -176,6 +219,7 @@ router.post("/checkout", async (req, res) => {
     subtotal,
     discount,
     discountPercent,
+    couponDiscount,
     freeGift,
     delivery,
     paymentUrl: order.paymentUrl,
@@ -282,6 +326,7 @@ router.post("/track", trackLimiter, async (req, res) => {
     discount: order.discount,
     discountPercent: order.discountPercent,
     freeGift: order.freeGift,
+    coupon: order.coupon?.code ? order.coupon : null,
     delivery: order.delivery,
     createdAt: order.createdAt,
     placedAt: order.placedAt,
@@ -314,7 +359,7 @@ router.get("/:id/status", async (req, res) => {
 router.get("/:id", async (req, res) => {
   if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).json({ message: "Order not found" });
   const order = await Order.findById(req.params.id)
-       .select("items amount subtotal discount discountPercent freeGift delivery currency status paymentMethod createdAt placedAt shipping.awb shipping.courier shipping.trackUrl shipping.status shipping.etd")
+       .select("items amount subtotal discount discountPercent freeGift coupon delivery currency status paymentMethod createdAt placedAt shipping.awb shipping.courier shipping.trackUrl shipping.status shipping.etd")
     .populate("items.product", "images");
   if (!order) return res.status(404).json({ message: "Order not found" });
   res.json(order);

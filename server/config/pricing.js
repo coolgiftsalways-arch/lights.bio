@@ -28,17 +28,21 @@ const DELIVERY_DAYS = {
   cod: { minDays: 7, maxDays: 10 },
 };
 
-// All amounts in paise. Discount is rounded to whole rupees and never takes the total below ₹1
-// (Razorpay's minimum).
-function priceOrder(subtotal, paymentMethod) {
+// All amounts in paise. A coupon comes off the subtotal first, then UPI orders get their
+// % discount on what is left. Discounts are rounded to whole rupees and never take the
+// total below ₹1 (Razorpay's minimum).
+function priceOrder(subtotal, paymentMethod, couponDiscount = 0) {
+  const coupon = Math.max(0, Math.min(couponDiscount, subtotal - 100));
+  const afterCoupon = subtotal - coupon;
   const discountPercent = paymentMethod === "upi" ? upiDiscountPercent() : 0;
-  let discount = Math.round((subtotal * discountPercent) / 100 / 100) * 100;
-  discount = Math.max(0, Math.min(discount, subtotal - 100));
+  let discount = Math.round((afterCoupon * discountPercent) / 100 / 100) * 100;
+  discount = Math.max(0, Math.min(discount, afterCoupon - 100));
   return {
     subtotal,
+    couponDiscount: coupon,
     discount,
     discountPercent,
-    total: subtotal - discount,
+    total: afterCoupon - discount,
     delivery: DELIVERY_DAYS[paymentMethod] || DELIVERY_DAYS.cod,
   };
 }

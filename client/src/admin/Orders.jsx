@@ -200,6 +200,12 @@ function OrderDrawer({ id, onClose, onChanged }) {
                   </li>
                 ))}
               </ul>
+              {order.coupon?.discount > 0 && (
+                <div className="drawer__line">
+                  <span>Coupon {order.coupon.code}</span>
+                  <span>−{formatPrice(order.coupon.discount)}</span>
+                </div>
+              )}
               {order.discount > 0 && (
                 <div className="drawer__line">
                   <span>Subtotal {formatPrice(order.subtotal)} · UPI discount{order.discountPercent ? ` (${order.discountPercent}%)` : ""}</span>

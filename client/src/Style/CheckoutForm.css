@@ -898,3 +898,115 @@
   margin-bottom: 18px;
   text-align: left;
 }
+
+/* ---------- coupon code ---------- */
+.co-coupon {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.co-coupon__row {
+  display: flex;
+  gap: 10px;
+}
+
+.co-coupon__row input {
+  flex: 1;
+  min-width: 0;
+  height: 52px;
+  padding: 0 16px;
+  border: 1px solid #d9dfd0;
+  border-radius: 3px;
+  outline: none;
+  background: rgba(255, 255, 255, .72);
+  color: #172117;
+  font-family: "DM Sans", sans-serif;
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+}
+
+.co-coupon__row input:focus {
+  border-color: #3f7d20;
+}
+
+.co-coupon__apply {
+  padding: 0 22px;
+  border: 0;
+  border-radius: 3px;
+  background: #172117;
+  color: #d6ff75;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.co-coupon__apply:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+
+.co-coupon__error {
+  color: #b3261e;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.co-coupon--applied {
+  flex-direction: row;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid #3f7d20;
+  border-radius: 3px;
+  background: rgba(214, 255, 117, 0.28);
+  color: #1d2b17;
+  font-size: 14px;
+}
+
+.co-coupon--applied > svg {
+  flex-shrink: 0;
+  color: #2f5d18;
+}
+
+.co-coupon--applied > span {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.co-coupon--applied small {
+  color: #5d6b63;
+  font-size: 12px;
+}
+
+.co-coupon--warn {
+  border-color: #b26a10;
+  background: rgba(247, 178, 108, 0.18);
+}
+
+.co-coupon__warn {
+  color: #8a4f06 !important;
+  font-weight: 600;
+}
+
+.co-coupon__remove {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(23, 33, 23, 0.08);
+  color: #172117;
+  cursor: pointer;
+}
+
+.co-coupon__remove:hover {
+  background: rgba(23, 33, 23, 0.16);
+}

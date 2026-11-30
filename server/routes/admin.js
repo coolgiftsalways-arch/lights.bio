@@ -10,6 +10,8 @@ const requireAdmin = require("../middleware/requireAdmin");
 const Order = require("../models/Order");
 const Product = require("../models/Product");
 const Subscriber = require("../models/Subscriber");
+const Coupon = require("../models/Coupon");
+const { normalizeCode, countCouponUse, PLACED } = require("../services/coupons");
 const shiprocket = require("../services/shiprocket");
 
 const router = express.Router();
@@ -65,7 +67,10 @@ router.get("/stats", async (req, res) => {
   since.setHours(0, 0, 0, 0);
   since.setDate(since.getDate() - 13); // last 14 days including today
 
-  const [revenueAgg, statusAgg, pendingCodAgg, daily, recent, lowStock, productCount, subscriberCount] = await Promise.all([
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+
+  const [revenueAgg, statusAgg, pendingCodAgg, daily, recent, lowStock, productCount, subscriberCount, todayAgg, customerAgg] = await Promise.all([
     Order.aggregate([{ $match: COLLECTED }, { $group: { _id: null, total: { $sum: "$amount" }, count: { $sum: 1 } } }]),
     Order.aggregate([{ $group: { _id: "$status", count: { $sum: 1 } } }]),
     Order.aggregate([
@@ -89,6 +94,12 @@ router.get("/stats", async (req, res) => {
     Product.find({ active: true, stock: { $lte: 5 } }).sort({ stock: 1 }).limit(6).select("name stock images"),
     Product.countDocuments({ active: true }),
     Subscriber.countDocuments(),
+    // Orders placed today (UPI paid / COD placed), not cancelled
+    Order.aggregate([
+      { $match: { placedAt: { $gte: today }, status: { $ne: "cancelled" } } },
+      { $group: { _id: null, total: { $sum: "$amount" }, count: { $sum: 1 } } },
+    ]),
+    Order.aggregate([{ $match: { status: { $in: PLACED } } }, { $group: { _id: "$customer.phone" } }, { $count: "count" }]),
   ]);
 
   // Fill in days with no sales so the chart always shows 14 bars
@@ -108,6 +119,9 @@ router.get("/stats", async (req, res) => {
     paidOrders: revenueAgg[0]?.count || 0,
     pendingCod: pendingCodAgg[0]?.total || 0,
     toShip: (statusCounts.paid || 0) + (statusCounts.confirmed || 0),
+    totalOrders: Object.entries(statusCounts).reduce((n, [st, c]) => (st === "pending" ? n : n + c), 0),
+    customerCount: customerAgg[0]?.count || 0,
+    today: { sales: todayAgg[0]?.total || 0, orders: todayAgg[0]?.count || 0 },
     statusCounts,
     days,
     recent,
@@ -367,6 +381,12 @@ router.patch("/orders/:id", async (req, res) => {
     order.markModified("shipping");
   }
 
+  // Coupon usage: a cancelled order gives its use back; un-cancelling takes it again
+  if (order.coupon?.code) {
+    if (status === "cancelled" && PLACED.includes(old)) countCouponUse(order.coupon.code, -1);
+    if (old === "cancelled" && PLACED.includes(status)) countCouponUse(order.coupon.code, 1);
+  }
+
   order.status = status;
   await order.save();
   res.json(order);
@@ -451,6 +471,244 @@ router.get("/subscribers", async (req, res) => {
 router.delete("/subscribers/:id", async (req, res) => {
   if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).json({ message: "Not found" });
   await Subscriber.findByIdAndDelete(req.params.id);
+  res.status(204).end();
+});
+
+// ---------- customers ----------
+// Guest checkout (no accounts), so a "customer" is everyone who has placed an order,
+// grouped by mobile number. Worked out from the orders, so it never drifts out of sync.
+
+const NEW_CUSTOMER_DAYS = 30;
+const CUSTOMER_SORTS = {
+  recent: { lastOrderAt: -1 },
+  newest: { firstOrderAt: -1 },
+  "highest-spend": { spent: -1, lastOrderAt: -1 },
+  "most-orders": { orders: -1, lastOrderAt: -1 },
+};
+const escapeRx = (str) => str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+function customerPipeline(query) {
+  const newSince = new Date(Date.now() - NEW_CUSTOMER_DAYS * 86400000);
+  const notCancelled = { $ne: ["$status", "cancelled"] };
+  const pipeline = [
+    { $match: { status: { $in: [...PLACED, "cancelled"] }, placedAt: { $exists: true } } },
+    { $sort: { placedAt: -1 } },
+    {
+      // Newest order first, so $first picks up the latest name and address
+      $group: {
+        _id: "$customer.phone",
+        name: { $first: "$customer.name" },
+        email: { $first: "$customer.email" },
+        city: { $first: "$shippingAddress.city" },
+        state: { $first: "$shippingAddress.state" },
+        orders: { $sum: { $cond: [notCancelled, 1, 0] } },
+        spent: { $sum: { $cond: [notCancelled, "$amount", 0] } },
+        upiOrders: { $sum: { $cond: [{ $and: [notCancelled, { $eq: ["$paymentMethod", "upi"] }] }, 1, 0] } },
+        firstOrderAt: { $min: "$placedAt" },
+        lastOrderAt: { $max: "$placedAt" },
+      },
+    },
+    { $addFields: { isNew: { $and: [{ $gte: ["$firstOrderAt", newSince] }, { $lte: ["$orders", 1] }] } } },
+  ];
+
+  const q = typeof query.q === "string" ? query.q.trim().slice(0, 80) : "";
+  const search = q
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 5)
+    .map((term) => {
+      const rx = new RegExp(escapeRx(term), "i");
+      return { $or: [{ _id: rx }, { name: rx }, { email: rx }, { city: rx }, { state: rx }] };
+    });
+  if (query.status === "new") search.push({ isNew: true });
+  if (query.status === "returning") search.push({ orders: { $gte: 2 } });
+  return { pipeline, search, sort: CUSTOMER_SORTS[query.sort] || CUSTOMER_SORTS.recent };
+}
+
+const customerOut = (c) => ({
+  phone: c._id,
+  name: c.name,
+  email: c.email,
+  city: c.city,
+  state: c.state,
+  orders: c.orders,
+  spent: c.spent,
+  upiOrders: c.upiOrders,
+  firstOrderAt: c.firstOrderAt,
+  lastOrderAt: c.lastOrderAt,
+  status: c.isNew ? "New" : c.orders >= 2 ? "Returning" : "Active",
+});
+
+// GET /api/admin/customers?q=&status=new|returning&sort=&page=
+router.get("/customers", async (req, res) => {
+  const { pipeline, search, sort } = customerPipeline(req.query);
+  const limit = 25;
+  const page = Math.max(parseInt(req.query.page, 10) || 1, 1);
+  const match = search.length ? [{ $match: { $and: search } }] : [];
+
+  pipeline.push({
+    $facet: {
+      summary: [
+        {
+          $group: {
+            _id: null,
+            customers: { $sum: 1 },
+            spent: { $sum: "$spent" },
+            orders: { $sum: "$orders" },
+            newCustomers: { $sum: { $cond: ["$isNew", 1, 0] } },
+            returning: { $sum: { $cond: [{ $gte: ["$orders", 2] }, 1, 0] } },
+          },
+        },
+      ],
+      matched: [...match, { $count: "count" }],
+      items: [...match, { $sort: { ...sort, _id: 1 } }, { $skip: (page - 1) * limit }, { $limit: limit }],
+    },
+  });
+
+  const [result] = await Order.aggregate(pipeline);
+  const total = result.matched[0]?.count || 0;
+  res.json({
+    items: result.items.map(customerOut),
+    total,
+    page,
+    pages: Math.max(1, Math.ceil(total / limit)),
+    summary: result.summary[0] || { customers: 0, spent: 0, orders: 0, newCustomers: 0, returning: 0 },
+  });
+});
+
+// GET /api/admin/customers/export — every matching customer as a CSV file
+router.get("/customers/export", async (req, res) => {
+  const { pipeline, search, sort } = customerPipeline(req.query);
+  if (search.length) pipeline.push({ $match: { $and: search } });
+  pipeline.push({ $sort: { ...sort, _id: 1 } }, { $limit: 20000 });
+  const rows = (await Order.aggregate(pipeline)).map(customerOut);
+
+  // Quote every cell; a leading = + - @ is neutralised so spreadsheets don't run it as a formula
+  const cell = (v) => {
+    let str = v === undefined || v === null ? "" : String(v);
+    if (/^[=+\-@\t\r]/.test(str)) str = `'${str}`;
+    return `"${str.replace(/"/g, '""')}"`;
+  };
+  const day = (d) => (d ? new Date(d).toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" }) : "");
+  const lines = [
+    ["Name", "Mobile", "Email", "City", "State", "Orders", "UPI orders", "Total spent (Rs)", "First order", "Last order", "Status"],
+    ...rows.map((c) => [c.name, c.phone, c.email, c.city, c.state, c.orders, c.upiOrders, (c.spent / 100).toFixed(2), day(c.firstOrderAt), day(c.lastOrderAt), c.status]),
+  ];
+  res.set("Content-Type", "text/csv; charset=utf-8");
+  res.set("Content-Disposition", 'attachment; filename="lightsbio-customers.csv"');
+  res.send("﻿" + lines.map((r) => r.map(cell).join(",")).join("\r\n"));
+});
+
+// GET /api/admin/customers/:phone — one customer with their order history
+router.get("/customers/:phone", async (req, res) => {
+  const phone = String(req.params.phone || "").replace(/\D/g, "");
+  if (!/^[6-9]\d{9}$/.test(phone)) return res.status(404).json({ message: "Customer not found" });
+  const orders = await Order.find({ "customer.phone": phone, placedAt: { $exists: true } })
+    .sort({ placedAt: -1 })
+    .limit(200)
+    .select("customer shippingAddress amount subtotal discount coupon paymentMethod status placedAt createdAt items.name items.quantity");
+  if (!orders.length) return res.status(404).json({ message: "Customer not found" });
+
+  const latest = orders[0];
+  const counted = orders.filter((o) => o.status !== "cancelled");
+  const firstOrderAt = orders[orders.length - 1].placedAt;
+  res.json({
+    customer: {
+      phone,
+      name: latest.customer.name,
+      email: latest.customer.email,
+      address: latest.shippingAddress,
+      orders: counted.length,
+      spent: counted.reduce((sum, o) => sum + o.amount, 0),
+      firstOrderAt,
+      lastOrderAt: latest.placedAt,
+    },
+    orders,
+  });
+});
+
+// ---------- coupons ----------
+// Money fields are sent and stored in paise (the admin page converts from rupees).
+
+function cleanCoupon(body, creating) {
+  const data = {};
+  const has = (key) => body[key] !== undefined;
+  const whole = (key, label, min = 0) => {
+    const raw = body[key] === "" || body[key] === null ? 0 : Number(body[key]);
+    if (!Number.isInteger(raw) || raw < min || raw > 1e10) throw new Error(`${label} must be a whole number.`);
+    return raw;
+  };
+  const date = (key) => {
+    if (!body[key]) return null;
+    const value = new Date(body[key]);
+    if (Number.isNaN(value.getTime())) throw new Error("Please enter a valid date.");
+    return value;
+  };
+
+  if (creating || has("code")) {
+    data.code = normalizeCode(body.code);
+    if (!data.code) throw new Error("Please enter a coupon code.");
+  }
+  if (has("description")) data.description = String(body.description || "").trim().slice(0, 120);
+  if (has("type")) {
+    if (!["percent", "flat"].includes(body.type)) throw new Error("Type must be percent or flat.");
+    data.type = body.type;
+  }
+  if (creating || has("value")) data.value = whole("value", "Discount value", 1);
+  if (has("maxDiscount")) data.maxDiscount = whole("maxDiscount", "Maximum discount");
+  if (has("minOrder")) data.minOrder = whole("minOrder", "Minimum order");
+  if (has("usageLimit")) data.usageLimit = whole("usageLimit", "Usage limit");
+  if (has("perCustomerLimit")) data.perCustomerLimit = whole("perCustomerLimit", "Per-customer limit");
+  if (has("paymentMethod")) {
+    if (!["any", "upi", "cod"].includes(body.paymentMethod)) throw new Error("Invalid payment method.");
+    data.paymentMethod = body.paymentMethod;
+  }
+  if (has("startsAt")) data.startsAt = date("startsAt");
+  if (has("expiresAt")) data.expiresAt = date("expiresAt");
+  if (has("active")) data.active = body.active === true || body.active === "true";
+  if (data.startsAt && data.expiresAt && data.expiresAt <= data.startsAt) {
+    throw new Error("The expiry date must be after the start date.");
+  }
+  return data;
+}
+
+const validationMessage = (err) => Object.values(err.errors || {})[0]?.message || err.message;
+
+router.get("/coupons", async (req, res) => {
+  res.json(await Coupon.find().sort({ createdAt: -1 }));
+});
+
+router.post("/coupons", async (req, res) => {
+  try {
+    const data = cleanCoupon(req.body || {}, true);
+    if (await Coupon.exists({ code: data.code })) return res.status(409).json({ message: `Coupon ${data.code} already exists.` });
+    res.status(201).json(await Coupon.create(data));
+  } catch (err) {
+    res.status(400).json({ message: validationMessage(err) });
+  }
+});
+
+router.patch("/coupons/:id", async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).json({ message: "Coupon not found" });
+  const coupon = await Coupon.findById(req.params.id);
+  if (!coupon) return res.status(404).json({ message: "Coupon not found" });
+  try {
+    const data = cleanCoupon(req.body || {}, false);
+    if (data.code && data.code !== coupon.code && (await Coupon.exists({ code: data.code }))) {
+      return res.status(409).json({ message: `Coupon ${data.code} already exists.` });
+    }
+    coupon.set(data);
+    await coupon.save();
+    res.json(coupon);
+  } catch (err) {
+    res.status(400).json({ message: validationMessage(err) });
+  }
+});
+
+// Past orders keep their copy of the code
+router.delete("/coupons/:id", async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).json({ message: "Coupon not found" });
+  await Coupon.findByIdAndDelete(req.params.id);
   res.status(204).end();
 });
 

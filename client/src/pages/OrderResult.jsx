@@ -403,6 +403,14 @@ export default function OrderResult({ success = false }) {
 
             {/* DISCOUNT */}
 
+            {order.coupon?.discount > 0 && (
+              <div className="receipt__line">
+                <span>Coupon {order.coupon.code}</span>
+
+                <span className="receipt__save">−{formatPrice(order.coupon.discount)}</span>
+              </div>
+            )}
+
             {order.discount > 0 && (
               <div className="receipt__line">
                 <span>

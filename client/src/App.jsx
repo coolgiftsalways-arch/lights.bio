@@ -36,6 +36,8 @@ import Dashboard from "./admin/Dashboard";
 import AdminOrders from "./admin/Orders";
 import AdminProducts from "./admin/Products";
 import Subscribers from "./admin/Subscribers";
+import AdminCustomers from "./admin/Customers";
+import AdminCoupons from "./admin/Coupons";
 
 export default function App() {
   const lenisRef = useRef(null);
@@ -183,6 +185,10 @@ export default function App() {
             <Route path="products" element={<AdminProducts />} />
 
             <Route path="subscribers" element={<Subscribers />} />
+
+            <Route path="customers" element={<AdminCustomers />} />
+
+            <Route path="coupons" element={<AdminCoupons />} />
           </Route>
 
           {/* FALLBACK */}
