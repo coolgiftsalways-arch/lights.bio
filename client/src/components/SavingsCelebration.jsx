@@ -2,16 +2,46 @@ import { useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import "../Style/SavingsCelebration.css";
 
-const COLORS = ["#d6ff75", "#f4f3e9", "#9be15d", "#ffd166", "#7ee8fa", "#ff8fab", "#3f7d20"];
-const EMOJIS = ["🎉", "🌱", "✨", "💸"];
-const POPUP_MS = 2600;
-const CONFETTI_FADE_AT = 3600;
+// Glowing petunia petals + a few leaves burst up from the bottom corners,
+// then sway and drift down like they're falling from a glowing plant.
+const PETAL_COLORS = [
+  ["#f4f3e9", "#d6ff75"], // white petal, lime glow (like the glowing petunia)
+  ["#e9ffb0", "#d6ff75"],
+  ["#ffd1ea", "#ff8fc8"], // pink petunia
+  ["#ffe3f1", "#ffb3d9"],
+  ["#d8c8ff", "#b69cff"], // soft violet
+];
+const LEAF_COLORS = [
+  ["#9be15d", "#d6ff75"],
+  ["#6fbf3a", "#b8f560"],
+];
+const FADE_AT = 3800;
+const FADE_MS = 900;
 
 const prefersReducedMotion = () =>
   typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 
-// Two confetti cannons fire from the bottom corners; pieces arc up, flutter and fall.
-function fireConfetti(canvas) {
+// A petunia petal: wide rounded tip, narrow base (base sits at 0,0, tip points up)
+function drawPetal(ctx, size) {
+  const w = size * 0.62;
+  ctx.beginPath();
+  ctx.moveTo(0, 0);
+  ctx.bezierCurveTo(-w, -size * 0.25, -w * 0.95, -size * 0.95, 0, -size);
+  ctx.bezierCurveTo(w * 0.95, -size * 0.95, w, -size * 0.25, 0, 0);
+  ctx.closePath();
+}
+
+// A leaf: pointed at both ends
+function drawLeaf(ctx, size) {
+  const w = size * 0.34;
+  ctx.beginPath();
+  ctx.moveTo(0, 0);
+  ctx.quadraticCurveTo(-w, -size * 0.5, 0, -size);
+  ctx.quadraticCurveTo(w, -size * 0.5, 0, 0);
+  ctx.closePath();
+}
+
+function firePetals(canvas) {
   const ctx = canvas.getContext("2d");
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
   const width = window.innerWidth;
@@ -20,33 +50,45 @@ function fireConfetti(canvas) {
   canvas.height = height * dpr;
   ctx.scale(dpr, dpr);
 
+  const small = width < 600;
+  const perSide = small ? 34 : 55;
   const power = Math.max(height, 600) / 27;
   const pieces = [];
+
   const launch = (x, direction) => {
-    for (let i = 0; i < 80; i += 1) {
-      // Upward kick scales with screen height; sideways drift with screen width,
-      // so pieces cover the screen on phones and desktops alike (drag 0.985 => travel ≈ v / 0.015).
-      const rise = power * (0.75 + Math.random() * 0.35);
-      const drift = width * (0.1 + Math.random() * 0.75) * 0.015;
-      const emoji = i % 10 === 0 ? EMOJIS[(i / 10) % EMOJIS.length] : null;
+    for (let i = 0; i < perSide; i += 1) {
+      const leaf = Math.random() < 0.18;
+      const [fill, glow] = (leaf ? LEAF_COLORS : PETAL_COLORS)[Math.floor(Math.random() * (leaf ? LEAF_COLORS : PETAL_COLORS).length)];
       pieces.push({
         x,
-        y: height + 10,
-        vx: direction * drift,
-        vy: -rise,
-        size: emoji ? 22 + Math.random() * 8 : 6 + Math.random() * 6,
-        color: COLORS[Math.floor(Math.random() * COLORS.length)],
-        shape: emoji || (Math.random() < 0.7 ? "rect" : "circle"),
+        y: height + 20,
+        vx: direction * width * (0.1 + Math.random() * 0.75) * 0.015,
+        vy: -power * (0.75 + Math.random() * 0.35),
+        size: leaf ? 16 + Math.random() * 10 : 12 + Math.random() * 12,
+        leaf,
+        fill,
+        glow,
         rotation: Math.random() * Math.PI * 2,
-        spin: (Math.random() - 0.5) * 0.3,
-        wobble: Math.random() * Math.PI * 2,
-        wobbleSpeed: 0.08 + Math.random() * 0.1,
-        delay: Math.random() * 120,
+        spin: (Math.random() - 0.5) * 0.12,
+        sway: Math.random() * Math.PI * 2,
+        swaySpeed: 0.03 + Math.random() * 0.04,
+        flip: Math.random() * Math.PI * 2,
+        flipSpeed: 0.05 + Math.random() * 0.07,
+        delay: Math.random() * 160,
       });
     }
   };
   launch(-10, 1);
   launch(width + 10, -1);
+
+  // tiny glowing pollen sparks that twinkle where the petals start falling
+  const sparks = Array.from({ length: small ? 18 : 30 }, () => ({
+    x: Math.random() * width,
+    y: Math.random() * height * 0.6,
+    r: 1 + Math.random() * 2,
+    phase: Math.random() * Math.PI * 2,
+    delay: 400 + Math.random() * 1400,
+  }));
 
   const start = performance.now();
   let last = start;
@@ -56,7 +98,23 @@ function fireConfetti(canvas) {
     const dt = Math.min((now - last) / 16.67, 3); // smooth on 60/120 Hz screens
     last = now;
     const elapsed = now - start;
+    const fade = elapsed > FADE_AT ? Math.max(0, 1 - (elapsed - FADE_AT) / FADE_MS) : 1;
     ctx.clearRect(0, 0, width, height);
+
+    // pollen sparks
+    for (const s of sparks) {
+      if (elapsed < s.delay) continue;
+      const a = (0.4 + 0.6 * Math.abs(Math.sin(s.phase + elapsed / 260))) * fade;
+      ctx.save();
+      ctx.globalAlpha = a;
+      ctx.shadowColor = "#d6ff75";
+      ctx.shadowBlur = 10;
+      ctx.fillStyle = "#f4ffd6";
+      ctx.beginPath();
+      ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
 
     let alive = 0;
     for (const p of pieces) {
@@ -64,40 +122,49 @@ function fireConfetti(canvas) {
         alive += 1;
         continue;
       }
+      // air drag, gravity, and a slow floaty fall (petals are light)
       p.vx *= Math.pow(0.985, dt);
-      p.vy = p.vy * Math.pow(0.985, dt) + 0.3 * dt;
-      p.vy = Math.min(p.vy, 3.6); // gentle, floaty fall
-      p.x += (p.vx + Math.sin(p.wobble) * 0.6) * dt;
+      p.vy = p.vy * Math.pow(0.985, dt) + 0.26 * dt;
+      p.vy = Math.min(p.vy, 2.2);
+      p.sway += p.swaySpeed * dt;
+      p.flip += p.flipSpeed * dt;
+      p.x += (p.vx + Math.sin(p.sway) * 1.1) * dt;
       p.y += p.vy * dt;
-      p.rotation += p.spin * dt;
-      p.wobble += p.wobbleSpeed * dt;
+      p.rotation += (p.spin + Math.cos(p.sway) * 0.015) * dt;
       if (p.y > height + 40) continue;
       alive += 1;
 
-      const fade = elapsed > CONFETTI_FADE_AT ? Math.max(0, 1 - (elapsed - CONFETTI_FADE_AT) / 800) : 1;
       ctx.save();
       ctx.globalAlpha = fade;
       ctx.translate(p.x, p.y);
       ctx.rotate(p.rotation);
-      if (p.shape === "rect" || p.shape === "circle") {
-        ctx.scale(1, Math.cos(p.wobble)); // paper flipping in the air
-        ctx.fillStyle = p.color;
-        if (p.shape === "rect") ctx.fillRect(-p.size / 2, -p.size / 4, p.size, p.size / 2);
-        else {
-          ctx.beginPath();
-          ctx.arc(0, 0, p.size / 2.4, 0, Math.PI * 2);
-          ctx.fill();
-        }
-      } else {
-        ctx.font = `${p.size}px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif`;
-        ctx.textAlign = "center";
-        ctx.textBaseline = "middle";
-        ctx.fillText(p.shape, 0, 0);
-      }
+      ctx.scale(0.35 + 0.65 * Math.abs(Math.cos(p.flip)), 1); // petal turning in the air
+      ctx.translate(0, p.size / 2);
+
+      if (p.leaf) drawLeaf(ctx, p.size);
+      else drawPetal(ctx, p.size);
+
+      const grad = ctx.createLinearGradient(0, 0, 0, -p.size);
+      grad.addColorStop(0, p.glow);
+      grad.addColorStop(1, p.fill);
+      ctx.shadowColor = p.glow;
+      ctx.shadowBlur = small ? 10 : 16; // the glow
+      ctx.fillStyle = grad;
+      ctx.fill();
+
+      // a soft vein down the middle
+      ctx.shadowBlur = 0;
+      ctx.globalAlpha = fade * 0.35;
+      ctx.strokeStyle = p.leaf ? "#2f5d18" : "#ffffff";
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(0, -1);
+      ctx.lineTo(0, -p.size * 0.8);
+      ctx.stroke();
       ctx.restore();
     }
 
-    if (alive > 0 && elapsed < CONFETTI_FADE_AT + 800) frame = requestAnimationFrame(tick);
+    if ((alive > 0 || elapsed < FADE_AT) && elapsed < FADE_AT + FADE_MS) frame = requestAnimationFrame(tick);
     else ctx.clearRect(0, 0, width, height);
   };
   frame = requestAnimationFrame(tick);
@@ -105,8 +172,8 @@ function fireConfetti(canvas) {
 }
 
 /**
- * Full-screen "you saved" moment: confetti from both corners plus a popup that
- * springs in and closes itself. Remount it (change its `key`) to play it again.
+ * Full-screen "you saved" moment: glowing petals and leaves, no popup.
+ * The saving is announced to screen readers only. Remount it (change its `key`) to play it again.
  */
 export default function SavingsCelebration({ amount, percent, onDone }) {
   const canvasRef = useRef(null);
@@ -117,10 +184,11 @@ export default function SavingsCelebration({ amount, percent, onDone }) {
   }, [onDone]);
 
   useEffect(() => {
-    const stopConfetti = canvasRef.current && !prefersReducedMotion() ? fireConfetti(canvasRef.current) : null;
-    const timer = setTimeout(() => doneRef.current?.(), CONFETTI_FADE_AT + 900);
+    const reduced = prefersReducedMotion();
+    const stop = canvasRef.current && !reduced ? firePetals(canvasRef.current) : null;
+    const timer = setTimeout(() => doneRef.current?.(), reduced ? 1500 : FADE_AT + FADE_MS + 100);
     return () => {
-      stopConfetti?.();
+      stop?.();
       clearTimeout(timer);
     };
   }, []);
@@ -128,13 +196,9 @@ export default function SavingsCelebration({ amount, percent, onDone }) {
   return createPortal(
     <div className="sc-layer">
       <canvas ref={canvasRef} className="sc-confetti" aria-hidden="true" />
-      <div className="sc-popup-wrap" onClick={() => doneRef.current?.()}>
-        <div className="sc-popup" role="status" aria-live="polite" style={{ "--sc-hold": `${POPUP_MS}ms` }}>
-          <span className="sc-popup-emoji" aria-hidden="true">🎉</span>
-          <strong className="sc-popup-amount">You saved {amount}!</strong>
-          <span className="sc-popup-text">{percent}% UPI discount applied on this order</span>
-        </div>
-      </div>
+      <p className="sc-sr" role="status" aria-live="polite">
+        You saved {amount} — {percent}% UPI discount applied on this order.
+      </p>
     </div>,
     document.body,
   );
