@@ -13,7 +13,7 @@
      height: 100%;
 }
 
-/* the saving is read out to screen readers; nothing is shown on screen */
+/* (unused) visually hidden text */
 .sc-sr {
      position: absolute;
      width: 1px;
@@ -21,4 +21,103 @@
      overflow: hidden;
      clip: rect(0 0 0 0);
      white-space: nowrap;
+}
+
+/* ---------- the saving message (matches the dark, glowing lights.bio look) ---------- */
+.sc-card-wrap {
+     position: absolute;
+     inset: 0;
+     display: grid;
+     place-items: center;
+     padding: 16px;
+}
+
+.sc-card {
+     width: min(340px, 100%);
+     padding: 22px 24px 24px;
+     border: 1px solid rgba(214, 255, 117, 0.45);
+     border-radius: 24px;
+     background:
+          radial-gradient(circle at 50% 0%, rgba(214, 255, 117, 0.22), transparent 62%),
+          rgba(16, 20, 15, 0.94);
+     backdrop-filter: blur(6px);
+     color: #f4f3e9;
+     font-family: "DM Sans", sans-serif;
+     text-align: center;
+     box-shadow: 0 24px 70px rgba(0, 0, 0, 0.5), 0 0 50px rgba(214, 255, 117, 0.2);
+     animation:
+          sc-card-in 0.6s cubic-bezier(0.18, 1.3, 0.4, 1) both,
+          sc-card-out 0.5s ease-in var(--sc-hold, 3200ms) forwards;
+}
+
+.sc-bloom {
+     display: block;
+     width: 64px;
+     height: 64px;
+     margin: 0 auto 6px;
+     overflow: visible;
+     filter: drop-shadow(0 0 12px rgba(214, 255, 117, 0.75));
+     animation: sc-bloom-spin 6s linear infinite;
+}
+
+.sc-bloom__petal {
+     transform-origin: 0 0;
+     transform: rotate(var(--r)) scale(0);
+     animation: sc-petal-open 0.55s cubic-bezier(0.2, 1.4, 0.4, 1) forwards;
+}
+
+.sc-bloom__heart {
+     filter: drop-shadow(0 0 6px #d6ff75);
+}
+
+.sc-card__eyebrow {
+     margin: 0;
+     color: #d6ff75;
+     font-size: 11px;
+     font-weight: 700;
+     letter-spacing: 3px;
+}
+
+.sc-card__amount {
+     margin: 6px 0 4px;
+     font-family: "Playfair Display", serif;
+     font-size: 30px;
+     font-weight: 600;
+     line-height: 1.15;
+}
+
+.sc-card__amount span {
+     color: #d6ff75;
+     font-style: italic;
+     text-shadow: 0 0 22px rgba(214, 255, 117, 0.6);
+}
+
+.sc-card__text {
+     margin: 0;
+     color: #c9cbbf;
+     font-size: 14px;
+     line-height: 1.5;
+}
+
+@keyframes sc-card-in {
+     from { opacity: 0; transform: translateY(24px) scale(0.85); }
+     to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes sc-card-out {
+     to { opacity: 0; transform: translateY(-14px) scale(0.95); visibility: hidden; }
+}
+
+@keyframes sc-petal-open {
+     to { transform: rotate(var(--r)) scale(1); }
+}
+
+@keyframes sc-bloom-spin {
+     to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+     .sc-card { animation: sc-card-out 0.3s linear 2.6s forwards; }
+     .sc-bloom { animation: none; }
+     .sc-bloom__petal { animation: none; transform: rotate(var(--r)); }
 }

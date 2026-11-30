@@ -171,11 +171,37 @@ function firePetals(canvas) {
   return () => cancelAnimationFrame(frame);
 }
 
+// Five-petal glowing petunia for the message card
+function Bloom() {
+  return (
+    <svg className="sc-bloom" viewBox="-50 -50 100 100" aria-hidden="true">
+      <defs>
+        <radialGradient id="sc-petal" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(0 -6) scale(40)">
+          <stop offset="0" stopColor="#d6ff75" />
+          <stop offset="0.55" stopColor="#f4f3e9" />
+          <stop offset="1" stopColor="#ffd1ea" />
+        </radialGradient>
+      </defs>
+      {[0, 72, 144, 216, 288].map((deg, i) => (
+        <path
+          key={deg}
+          className="sc-bloom__petal"
+          style={{ "--r": `${deg}deg`, animationDelay: `${0.12 + i * 0.07}s` }}
+          d="M0 0 C-22 -10 -21 -40 0 -42 C21 -40 22 -10 0 0Z"
+          fill="url(#sc-petal)"
+        />
+      ))}
+      <circle className="sc-bloom__heart" r="7" fill="#d6ff75" />
+    </svg>
+  );
+}
+
 /**
- * Full-screen "you saved" moment: glowing petals and leaves, no popup.
- * The saving is announced to screen readers only. Remount it (change its `key`) to play it again.
+ * Checkout "you saved" moment: glowing petals and leaves drift down while a small
+ * glowing card shows the saving. Never blocks the page; closes itself.
+ * Remount it (change its `key`) to play it again.
  */
-export default function SavingsCelebration({ amount, percent, onDone }) {
+export default function SavingsCelebration({ amount, percent, gift = false, onDone }) {
   const canvasRef = useRef(null);
   const doneRef = useRef(onDone);
 
@@ -186,7 +212,7 @@ export default function SavingsCelebration({ amount, percent, onDone }) {
   useEffect(() => {
     const reduced = prefersReducedMotion();
     const stop = canvasRef.current && !reduced ? firePetals(canvasRef.current) : null;
-    const timer = setTimeout(() => doneRef.current?.(), reduced ? 1500 : FADE_AT + FADE_MS + 100);
+    const timer = setTimeout(() => doneRef.current?.(), reduced ? 3200 : FADE_AT + FADE_MS + 100);
     return () => {
       stop?.();
       clearTimeout(timer);
@@ -196,9 +222,18 @@ export default function SavingsCelebration({ amount, percent, onDone }) {
   return createPortal(
     <div className="sc-layer">
       <canvas ref={canvasRef} className="sc-confetti" aria-hidden="true" />
-      <p className="sc-sr" role="status" aria-live="polite">
-        You saved {amount} — {percent}% UPI discount applied on this order.
-      </p>
+      <div className="sc-card-wrap">
+        <div className="sc-card" role="status" aria-live="polite" style={{ "--sc-hold": `${FADE_AT - 600}ms` }}>
+          <Bloom />
+          <p className="sc-card__eyebrow">UPI OFFER UNLOCKED</p>
+          <p className="sc-card__amount">
+            You saved <span>{amount}</span>
+          </p>
+          <p className="sc-card__text">
+            {percent}% off for paying by UPI{gift ? " + a free surprise gift 🎁" : ""}
+          </p>
+        </div>
+      </div>
     </div>,
     document.body,
   );

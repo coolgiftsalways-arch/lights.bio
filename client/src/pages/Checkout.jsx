@@ -170,6 +170,7 @@ export default function Checkout() {
           key={celebration}
           amount={formatPrice(upiSaving)}
           percent={upiPercent}
+          gift={Boolean(campaign?.gift)}
           onDone={() => setCelebration(0)}
         />
       )}
