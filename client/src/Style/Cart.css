@@ -825,3 +825,20 @@
     font-size: 12.5px;
   }
 }
+/* COD with an advance: pay-now / pay-later split in the order summary */
+.summary__split {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 10px;
+  padding: 12px 14px;
+  border: 1px dashed currentColor;
+  border-radius: 10px;
+  font-size: 13px;
+}
+
+.summary__split > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+}

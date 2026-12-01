@@ -1,24 +1,30 @@
 // Pricing & delivery rules by payment method (for display).
 // The server (server/config/pricing.js) uses the same rules and is what actually charges.
-// The UPI discount % comes from the server (useStoreConfig) — pass it in.
+// The discount % for the payment method and the COD advance come from the server
+// (useStoreConfig → percentFor / codAdvanceOf) — pass them in.
 export const DELIVERY_DAYS = {
   upi: { minDays: 3, maxDays: 5 },
   cod: { minDays: 7, maxDays: 10 },
 };
 
-// amounts in paise. Coupon comes off first, then the UPI % on what is left (same as the server).
-export function priceOrder(subtotal, paymentMethod, upiPercent = 10, couponDiscount = 0) {
+// amounts in paise. Coupon comes off first, then the payment method's % on what is left
+// (same as the server). COD orders may pay `codAdvance` online now and the rest in cash.
+export function priceOrder(subtotal, paymentMethod, discountPercent = 0, couponDiscount = 0, codAdvance = 0) {
   const coupon = Math.max(0, Math.min(couponDiscount, subtotal - 100));
   const afterCoupon = subtotal - coupon;
-  const discountPercent = paymentMethod === "upi" ? upiPercent : 0;
   let discount = Math.round((afterCoupon * discountPercent) / 100 / 100) * 100;
   discount = Math.max(0, Math.min(discount, afterCoupon - 100));
+  const total = afterCoupon - discount;
+  const advance = paymentMethod === "cod" ? Math.min(codAdvance, total) : 0;
   return {
     subtotal,
     couponDiscount: coupon,
     discount,
     discountPercent,
-    total: afterCoupon - discount,
+    total,
+    advance,
+    payNow: paymentMethod === "cod" ? advance : total,
+    payOnDelivery: paymentMethod === "cod" ? total - advance : 0,
     delivery: DELIVERY_DAYS[paymentMethod],
   };
 }

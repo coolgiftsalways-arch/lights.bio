@@ -64,6 +64,8 @@ const orderSchema = new mongoose.Schema(
     discount: { type: Number, default: 0 }, // UPI discount, in paise
     discountPercent: { type: Number, default: 0 }, // UPI discount % at the time of the order
     freeGift: { type: Boolean, default: false }, // prepaid campaign: pack a free surprise gift
+    advance: { type: Number, default: 0 }, // COD: paise to pay online to confirm the order
+    advancePaidAt: Date, // COD: when that advance was paid
     coupon: {
       code: String, // coupon used at checkout (copied, so the order stays correct if the coupon is deleted)
       discount: { type: Number, default: 0 }, // paise
@@ -73,7 +75,8 @@ const orderSchema = new mongoose.Schema(
     currency: { type: String, default: "INR" },
     status: {
       type: String,
-      // pending = waiting for UPI payment, paid = UPI paid, confirmed = COD order placed
+      // pending = waiting for online payment (UPI, or the COD advance), paid = UPI paid,
+      // confirmed = COD order placed (advance paid, if one was asked)
       enum: ["pending", "paid", "confirmed", "shipped", "delivered", "cancelled"],
       default: "pending",
     },

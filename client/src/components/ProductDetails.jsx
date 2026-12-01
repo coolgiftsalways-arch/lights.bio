@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 
 import { addToCart, formatPrice, imageUrl, API } from "../cart";
-import { useStoreConfig, upiPercentOf } from "../storeConfig";
+import { useStoreConfig, upiPercentOf, codPercentOf, codAdvanceOf } from "../storeConfig";
 import { priceOrder } from "../pricing";
 
 import "../Style/ProductDetails.css";
@@ -269,8 +269,14 @@ export default function ProductDetails() {
               </p>
               <p className="product-info__upi">
                 ⚡ Price with UPI payment — {upiPercent}% off applied at checkout
-                {storeConfig.campaign?.gift && " + a FREE surprise gift"}. Not on Cash on Delivery.
+                {storeConfig.campaign?.gift && " + a FREE surprise gift"}.
               </p>
+              {storeConfig.payment?.cod?.enabled !== false && codPercentOf(storeConfig) > 0 && (
+                <p className="product-info__upi product-info__cod">
+                  💵 Prefer Cash on Delivery? Get {codPercentOf(storeConfig)}% off
+                  {codAdvanceOf(storeConfig) > 0 && ` — pay just ${formatPrice(codAdvanceOf(storeConfig))} online to confirm, rest on delivery`}.
+                </p>
+              )}
             </>
           ) : (
             <p className="product-info__price">{formatPrice(product.price)}</p>

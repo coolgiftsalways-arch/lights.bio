@@ -57,6 +57,9 @@ function srDate(d = new Date()) {
   return `${p.year}-${p.month}-${p.day} ${p.hour === "24" ? "00" : p.hour}:${p.minute}`;
 }
 
+// COD advance already paid online (paise) — the courier must not collect it again
+const codAdvancePaid = (order) => (order.paymentMethod === "cod" && order.advancePaidAt ? order.advance || 0 : 0);
+
 // Turn one of our orders into Shiprocket's "create order" request
 function buildOrderPayload(order) {
   const [first, ...rest] = order.customer.name.trim().split(/\s+/);
@@ -87,8 +90,9 @@ function buildOrderPayload(order) {
     })),
     payment_method: order.paymentMethod === "cod" ? "COD" : "Prepaid",
     shipping_charges: 0,
-    total_discount: rupees(order.discount || 0),
-    sub_total: rupees(order.amount), // what the customer pays (COD amount to collect)
+    // Discounts + any COD advance already paid online, so sub_total = what the courier collects
+    total_discount: rupees((order.discount || 0) + (order.coupon?.discount || 0) + codAdvancePaid(order)),
+    sub_total: rupees(order.amount - codAdvancePaid(order)), // what the customer pays (COD amount to collect)
     length: Number(process.env.SHIPROCKET_BOX_LENGTH_CM) || 15,
     breadth: Number(process.env.SHIPROCKET_BOX_BREADTH_CM) || 15,
     height: Number(process.env.SHIPROCKET_BOX_HEIGHT_CM) || 15,

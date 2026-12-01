@@ -1010,3 +1010,8 @@
 .co-coupon__remove:hover {
   background: rgba(23, 33, 23, 0.16);
 }
+
+/* "How Cash on Delivery works" note (COD with an advance) */
+.co-cod-note {
+  order: 2;
+}

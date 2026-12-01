@@ -4,7 +4,7 @@ import { Truck, BadgePercent, ShoppingBag, ChevronDown, Gift, TicketPercent } fr
 import CheckoutForm from "../components/CheckoutForm";
 import { getCart, cartTotal, formatPrice, imageUrl } from "../cart";
 import { priceOrder, couponFor, deliveryDays, deliveryWindow } from "../pricing";
-import { useStoreConfig, upiPercentOf } from "../storeConfig";
+import { useStoreConfig, upiPercentOf, percentFor, codAdvanceOf } from "../storeConfig";
 import SavingsCelebration from "../components/SavingsCelebration";
 import "../Style/Products.css";
 import "../Style/Cart.css";
@@ -52,7 +52,21 @@ export default function Checkout() {
 
   if (items.length === 0) return <Navigate to="/cart" replace />;
 
-  const price = priceOrder(subtotal, payment, upiPercent, couponFor(coupon, payment));
+  const price = priceOrder(subtotal, payment, percentFor(storeConfig, payment), couponFor(coupon, payment), codAdvanceOf(storeConfig));
+  const discountLabel = `${payment === "cod" ? "COD" : "UPI"} discount (${price.discountPercent}%)`;
+  // COD with an advance: pay a little now, the rest in cash
+  const codSplit = payment === "cod" && price.advance > 0 && (
+    <div className="summary__split">
+      <div>
+        <span>Pay now (to confirm your order)</span>
+        <strong>{formatPrice(price.advance)}</strong>
+      </div>
+      <div>
+        <span>Pay in cash on delivery</span>
+        <strong>{formatPrice(price.payOnDelivery)}</strong>
+      </div>
+    </div>
+  );
   const couponRow = price.couponDiscount > 0 && (
     <div className="summary__row summary__row--discount">
       <span><TicketPercent size={15} /> Coupon {coupon.code}</span>
@@ -94,7 +108,7 @@ export default function Checkout() {
                 {couponRow}
                 {price.discount > 0 && (
                   <div className="summary__row summary__row--discount">
-                    <span><BadgePercent size={15} /> UPI discount ({upiPercent}%)</span>
+                    <span><BadgePercent size={15} /> {discountLabel}</span>
                     <span>−{formatPrice(price.discount)}</span>
                   </div>
                 )}
@@ -126,7 +140,7 @@ export default function Checkout() {
             {couponRow}
             {price.discount > 0 && (
               <div className="summary__row summary__row--discount">
-                <span><BadgePercent size={15} /> UPI discount ({upiPercent}%)</span>
+                <span><BadgePercent size={15} /> {discountLabel}</span>
                 <span>−{formatPrice(price.discount)}</span>
               </div>
             )}
@@ -144,6 +158,7 @@ export default function Checkout() {
               <span>Total</span>
               <span>{formatPrice(price.total)}</span>
             </div>
+            {codSplit}
 
             <p className="summary__delivery">
               <Truck size={15} />

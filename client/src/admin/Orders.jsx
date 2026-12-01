@@ -208,7 +208,7 @@ function OrderDrawer({ id, onClose, onChanged }) {
               )}
               {order.discount > 0 && (
                 <div className="drawer__line">
-                  <span>Subtotal {formatPrice(order.subtotal)} · UPI discount{order.discountPercent ? ` (${order.discountPercent}%)` : ""}</span>
+                  <span>Subtotal {formatPrice(order.subtotal)} · {order.paymentMethod === "cod" ? "COD" : "UPI"} discount{order.discountPercent ? ` (${order.discountPercent}%)` : ""}</span>
                   <span>−{formatPrice(order.discount)}</span>
                 </div>
               )}
@@ -222,6 +222,18 @@ function OrderDrawer({ id, onClose, onChanged }) {
                 <span>Total</span>
                 <strong>{formatPrice(order.amount)}</strong>
               </div>
+              {order.paymentMethod === "cod" && order.advance > 0 && (
+                <>
+                  <div className="drawer__line">
+                    <span>{order.advancePaidAt ? "Advance paid online" : "Advance (not paid yet)"}</span>
+                    <span>{order.advancePaidAt ? "−" : ""}{formatPrice(order.advance)}</span>
+                  </div>
+                  <div className="drawer__line drawer__line--due">
+                    <span>Collect in cash on delivery</span>
+                    <strong>{formatPrice(order.amount - (order.advancePaidAt ? order.advance : 0))}</strong>
+                  </div>
+                </>
+              )}
               {order.delivery?.minDays && (
                 <p className="cell-sub">Promised delivery: {order.delivery.minDays}–{order.delivery.maxDays} days</p>
               )}

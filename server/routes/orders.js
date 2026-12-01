@@ -4,7 +4,7 @@ const mongoose = require("mongoose");
 const Razorpay = require("razorpay");
 const Product = require("../models/Product");
 const Order = require("../models/Order");
-const { priceOrder, isCodEnabled, activeCampaign } = require("../config/pricing");
+const { priceOrder, isCodEnabled, activeCampaign, advancePaid, amountDue } = require("../config/pricing");
 const rateLimit = require("express-rate-limit");
 const shiprocket = require("../services/shiprocket");
 const { sendOrderConfirmation } = require("../services/mailer");
@@ -36,14 +36,25 @@ async function reserveStock(items) {
   return null;
 }
 
-// Mark a pending UPI order as paid exactly once, take stock, and close the other payment option.
+// Mark a pending order as paid exactly once, take stock, and close the other payment option.
+// UPI orders become "paid"; COD orders whose advance was just paid become "confirmed".
 async function markPaid(orderId, paymentId) {
+  const pending = await Order.findOne({ _id: orderId, status: "pending" }).select("paymentMethod");
+  if (!pending) return; // already handled
+  const cod = pending.paymentMethod === "cod";
+  const now = new Date();
   const order = await Order.findOneAndUpdate(
     { _id: orderId, status: "pending" },
-    { status: "paid", razorpayPaymentId: paymentId, placedAt: new Date(), seenByAdmin: false },
+    {
+      status: cod ? "confirmed" : "paid",
+      razorpayPaymentId: paymentId,
+      placedAt: now,
+      seenByAdmin: false,
+      ...(cod ? { advancePaidAt: now } : {}),
+    },
     { returnDocument: "after" }
   );
-  if (!order) return; // already handled
+  if (!order) return; // handled at the same moment by another request
 
   const outOfStock = await reserveStock(order.items);
   if (outOfStock) console.warn(`Stock ran out for ${outOfStock.name} on PAID order ${order._id} — handle manually.`);
@@ -58,13 +69,15 @@ async function markPaid(orderId, paymentId) {
   if (order.razorpayPaymentLinkId) razorpay.paymentLink.cancel(order.razorpayPaymentLinkId).catch(() => {});
 }
 
-// Ask Razorpay whether a pending UPI order has been paid (via QR or link).
+// Ask Razorpay whether a pending order (UPI, or a COD advance) has been paid (via QR or link).
 async function syncPayment(order) {
-  if (order.status !== "pending" || order.paymentMethod !== "upi") return;
+  if (order.status !== "pending") return;
+  if (order.paymentMethod === "cod" && !order.advance) return;
+  const toPay = order.paymentMethod === "cod" ? order.advance : order.amount;
 
   if (order.razorpayQrId) {
     const qr = await razorpay.qrCode.fetch(order.razorpayQrId);
-    if (qr.payments_amount_received >= order.amount) {
+    if (qr.payments_amount_received >= toPay) {
       const payments = await razorpay.qrCode.fetchAllPayments(order.razorpayQrId);
       const paid = payments.items?.find((p) => p.status === "captured") || payments.items?.[0];
       return markPaid(order._id, paid?.id || "qr-payment");
@@ -145,8 +158,8 @@ router.post("/checkout", async (req, res) => {
   }
 
   // Coupon first, then UPI gets UPI_DISCOUNT_PERCENT off + faster delivery;
-  // COD pays full price + slower delivery (see config/pricing.js)
-  const { couponDiscount, discount, discountPercent, total: amount, delivery } = priceOrder(
+  // COD gets COD_DISCOUNT_PERCENT off, slower delivery and may pay COD_ADVANCE online first (config/pricing.js)
+  const { couponDiscount, discount, discountPercent, total: amount, advance, payNow, payOnDelivery, delivery } = priceOrder(
     subtotal,
     paymentMethod,
     couponDiscountFor(coupon, subtotal)
@@ -156,7 +169,7 @@ router.post("/checkout", async (req, res) => {
   const freeGift = Boolean(campaign?.gift);
 
   const order = new Order({
-    items: orderItems, customer, shippingAddress, amount, subtotal, discount, discountPercent, freeGift, delivery, paymentMethod,
+    items: orderItems, customer, shippingAddress, amount, subtotal, discount, discountPercent, freeGift, delivery, paymentMethod, advance,
     coupon: coupon ? { code: coupon.code, discount: couponDiscount } : undefined,
   });
   try {
@@ -166,8 +179,8 @@ router.post("/checkout", async (req, res) => {
     return res.status(400).json({ message: first ? first.message : "Please check your details." });
   }
 
-  // ----- Cash on Delivery: confirm right away -----
-  if (paymentMethod === "cod") {
+  // ----- Cash on Delivery with no advance: confirm right away -----
+  if (paymentMethod === "cod" && !advance) {
     const outOfStock = await reserveStock(orderItems);
     if (outOfStock) return res.status(400).json({ message: `${outOfStock.name} just sold out.` });
     order.status = "confirmed";
@@ -176,18 +189,26 @@ router.post("/checkout", async (req, res) => {
     await order.save();
     countCouponUse(order.coupon?.code, 1);
     sendOrderConfirmation(order); // order confirmation email (background)
-    return res.status(201).json({ orderId: order._id, paymentMethod, amount, subtotal, discount, discountPercent, couponDiscount, delivery });
+    return res.status(201).json({
+      orderId: order._id, paymentMethod, amount, subtotal, discount, discountPercent, couponDiscount,
+      advance: 0, payNow: 0, payOnDelivery: amount, delivery,
+    });
   }
 
-  // ----- UPI: fixed-amount Razorpay payment link for this order -----
+  // ----- UPI (whole order) or COD advance: fixed-amount Razorpay payment link -----
+  // A COD order is confirmed (and stock taken) only once its advance is paid.
+  const itemList = orderItems.map((i) => `${i.name} x${i.quantity}`).join(", ");
   const description = (
-    "lights.bio — " +
-    orderItems.map((i) => `${i.name} x${i.quantity}`).join(", ") + (discount ? ` (${discountPercent}% UPI discount applied)` : "") + (freeGift ? " + free gift" : "") + (coupon ? ` (coupon ${coupon.code})` : "")
+    paymentMethod === "cod"
+      ? `lights.bio — COD advance (rest ₹${(payOnDelivery / 100).toLocaleString("en-IN")} on delivery` +
+        (discount ? `, ${discountPercent}% COD discount applied` : "") + `) — ${itemList}`
+      : "lights.bio — " + itemList + (discount ? ` (${discountPercent}% UPI discount applied)` : "") + (freeGift ? " + free gift" : "") +
+        (coupon ? ` (coupon ${coupon.code})` : "")
   ).slice(0, 250);
 
   try {
     const link = await razorpay.paymentLink.create({
-      amount,
+      amount: payNow,
       currency: "INR",
       reference_id: order._id.toString(),
       description,
@@ -221,6 +242,9 @@ router.post("/checkout", async (req, res) => {
     discountPercent,
     couponDiscount,
     freeGift,
+    advance,
+    payNow,
+    payOnDelivery,
     delivery,
     paymentUrl: order.paymentUrl,
     qrImage: order.qrImage || null,
@@ -327,6 +351,8 @@ router.post("/track", trackLimiter, async (req, res) => {
     discountPercent: order.discountPercent,
     freeGift: order.freeGift,
     coupon: order.coupon?.code ? order.coupon : null,
+    advancePaid: advancePaid(order),
+    dueOnDelivery: order.paymentMethod === "cod" ? amountDue(order) : 0,
     delivery: order.delivery,
     createdAt: order.createdAt,
     placedAt: order.placedAt,
@@ -359,7 +385,7 @@ router.get("/:id/status", async (req, res) => {
 router.get("/:id", async (req, res) => {
   if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).json({ message: "Order not found" });
   const order = await Order.findById(req.params.id)
-       .select("items amount subtotal discount discountPercent freeGift coupon delivery currency status paymentMethod createdAt placedAt shipping.awb shipping.courier shipping.trackUrl shipping.status shipping.etd")
+       .select("items amount subtotal discount discountPercent freeGift coupon advance advancePaidAt delivery currency status paymentMethod createdAt placedAt shipping.awb shipping.courier shipping.trackUrl shipping.status shipping.etd")
     .populate("items.product", "images");
   if (!order) return res.status(404).json({ message: "Order not found" });
   res.json(order);

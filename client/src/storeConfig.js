@@ -6,7 +6,7 @@ import { API } from "./cart";
 export const DEFAULT_CONFIG = {
   payment: {
     upi: { enabled: true, discountPercent: 10, delivery: { minDays: 3, maxDays: 5 } },
-    cod: { enabled: true, discountPercent: 0, delivery: { minDays: 7, maxDays: 10 } },
+    cod: { enabled: true, discountPercent: 0, advance: 0, delivery: { minDays: 7, maxDays: 10 } },
   },
   campaign: null,
 };
@@ -42,3 +42,8 @@ export function useStoreConfig() {
 }
 
 export const upiPercentOf = (config) => config?.payment?.upi?.discountPercent ?? 10;
+export const codPercentOf = (config) => config?.payment?.cod?.discountPercent ?? 0;
+// % off for a payment method ("upi" | "cod")
+export const percentFor = (config, method) => (method === "cod" ? codPercentOf(config) : upiPercentOf(config));
+// paise a COD order pays online to confirm (0 = none)
+export const codAdvanceOf = (config) => config?.payment?.cod?.advance ?? 0;

@@ -232,7 +232,10 @@ export default function TrackOrder() {
               <span className="track__row-icon">{isCod ? <Banknote size={16} /> : <Smartphone size={16} />}</span>
               <span>
                 <small>Payment</small>
-                {isCod ? `Cash on delivery · pay ${formatPrice(order.amount)} on arrival` : `Paid via UPI · ${formatPrice(order.amount)}`}
+                {isCod
+                  ? `Cash on delivery · pay ${formatPrice(order.dueOnDelivery ?? order.amount)} on arrival` +
+                    (order.advancePaid > 0 ? ` (${formatPrice(order.advancePaid)} paid online)` : "")
+                  : `Paid via UPI · ${formatPrice(order.amount)}`}
               </span>
             </div>
           </div>
@@ -252,7 +255,7 @@ export default function TrackOrder() {
 
           <div className="track__total">
             <span>{isCod ? "To pay on delivery" : "Total paid"}</span>
-            <strong>{formatPrice(order.amount)}</strong>
+            <strong>{formatPrice(isCod ? order.dueOnDelivery ?? order.amount : order.amount)}</strong>
           </div>
         </div>
 

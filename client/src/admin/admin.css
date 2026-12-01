@@ -920,3 +920,5 @@ a.stat:hover { border-color: var(--line-strong); transform: translateY(-2px); }
 }
 
 .adm-side .notif-side .notif-count { flex: 0 0 auto; }
+
+.drawer__line--due strong { color: var(--amber); }

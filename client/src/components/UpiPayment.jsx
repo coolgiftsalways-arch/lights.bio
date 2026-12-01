@@ -3,6 +3,9 @@ import { useNavigate } from "react-router-dom";
 import { QRCodeSVG } from "qrcode.react";
 import { API, formatPrice } from "../cart";
 
+// "paid" = UPI order paid, "confirmed" = COD advance paid
+const DONE = ["paid", "confirmed"];
+
 // Shows a QR of the fixed-amount Razorpay payment link + a "Pay with Razorpay" button,
 // and waits for the payment.
 export default function UpiPayment({ order, onCancel }) {
@@ -16,7 +19,7 @@ export default function UpiPayment({ order, onCancel }) {
       try {
         const res = await fetch(`${API}/orders/${order.orderId}/status`);
         const data = await res.json();
-        if (!stopped && data.status === "paid") navigate(`/order-success?order=${order.orderId}`);
+        if (!stopped && DONE.includes(data.status)) navigate(`/order-success?order=${order.orderId}`);
       } catch {
         /* try again next tick */
       }
@@ -33,17 +36,41 @@ export default function UpiPayment({ order, onCancel }) {
     try {
       const res = await fetch(`${API}/orders/${order.orderId}/status`);
       const data = await res.json();
-      if (data.status === "paid") navigate(`/order-success?order=${order.orderId}`);
+      if (DONE.includes(data.status)) navigate(`/order-success?order=${order.orderId}`);
     } finally {
       setChecking(false);
     }
   };
 
+  // UPI pays the whole order; COD pays only the advance now
+  const isCodAdvance = order.paymentMethod === "cod";
+  const payNow = order.payNow ?? order.amount;
+
   return (
     <div className="co upi">
-      <h2>Pay {formatPrice(order.amount)}</h2>
+      <h2>Pay {formatPrice(payNow)}</h2>
 
-      {(order.discount > 0 || order.freeGift) && (
+      {isCodAdvance && (
+        <div className="co-upi-offer co-upi-offer--active upi__offer">
+          <strong>💵 Confirm your Cash on Delivery order</strong>
+          <ul>
+            <li>
+              Pay <b>{formatPrice(payNow)}</b> now by UPI
+            </li>
+            <li>
+              Pay the remaining <b>{formatPrice(order.payOnDelivery)}</b> in cash on delivery
+            </li>
+            {order.discount > 0 && (
+              <li>
+                <b>{order.discountPercent}% COD discount</b> applied — you save {formatPrice(order.discount)}
+              </li>
+            )}
+          </ul>
+          <small>Your order is confirmed as soon as this payment comes through (within 1 hour).</small>
+        </div>
+      )}
+
+      {!isCodAdvance && (order.discount > 0 || order.freeGift) && (
         <div className="co-upi-offer co-upi-offer--active upi__offer">
           <strong>🎉 Your UPI offer is applied</strong>
           <ul>
@@ -63,13 +90,13 @@ export default function UpiPayment({ order, onCancel }) {
 
       <div className="upi__qrbox">
         <QRCodeSVG value={order.paymentUrl} size={240} level="M" marginSize={2} />
-        <span className="upi__amount">{formatPrice(order.amount)}</span>
+        <span className="upi__amount">{formatPrice(payNow)}</span>
       </div>
 
       <div className="upi__or"><span>or</span></div>
 
       <a className="co-submit upi__btn" href={order.paymentUrl}>
-        Pay {formatPrice(order.amount)} with Razorpay
+        Pay {formatPrice(payNow)} with Razorpay
       </a>
 
       <p className="upi__status">

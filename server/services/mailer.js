@@ -9,6 +9,7 @@
 //
 // If SMTP isn't configured, emails are skipped (orders still work).
 const nodemailer = require("nodemailer");
+const { advancePaid, amountDue } = require("../config/pricing");
 
 let transporter = null;
 
@@ -44,7 +45,10 @@ function orderEmail(order) {
     .filter(Boolean)
     .join("<br>");
   const delivery = order.delivery?.minDays ? `${order.delivery.minDays}–${order.delivery.maxDays} days` : "";
-  const paymentLine = cod ? `Cash on Delivery — please keep ${rupees(order.amount)} ready` : "Paid online (UPI)";
+  const paymentLine = cod
+    ? `Cash on Delivery — please keep ${rupees(amountDue(order))} ready` +
+      (advancePaid(order) ? ` (${rupees(advancePaid(order))} already paid online)` : "")
+    : "Paid online (UPI)";
 
   const rows = order.items
     .map(
@@ -70,9 +74,11 @@ function orderEmail(order) {
       <table role="presentation" width="100%" style="border-collapse:collapse;font-size:14px;">
         ${rows}
         ${order.coupon?.discount > 0 ? `<tr><td style="padding:8px 0;color:#3f7d20;">Coupon ${esc(order.coupon.code)}</td><td style="padding:8px 0;text-align:right;color:#3f7d20;">−${rupees(order.coupon.discount)}</td></tr>` : ""}
-        ${order.discount > 0 ? `<tr><td style="padding:8px 0;color:#3f7d20;">UPI discount${order.discountPercent ? ` (${order.discountPercent}%)` : ""}</td><td style="padding:8px 0;text-align:right;color:#3f7d20;">−${rupees(order.discount)}</td></tr>` : ""}
+        ${order.discount > 0 ? `<tr><td style="padding:8px 0;color:#3f7d20;">${cod ? "COD" : "UPI"} discount${order.discountPercent ? ` (${order.discountPercent}%)` : ""}</td><td style="padding:8px 0;text-align:right;color:#3f7d20;">−${rupees(order.discount)}</td></tr>` : ""}
         ${order.freeGift ? `<tr><td style="padding:8px 0;color:#3f7d20;">🎁 Free surprise gift</td><td style="padding:8px 0;text-align:right;color:#3f7d20;">FREE</td></tr>` : ""}
         <tr><td style="padding:12px 0;font-weight:bold;font-size:16px;">Total</td><td style="padding:12px 0;text-align:right;font-weight:bold;font-size:16px;">${rupees(order.amount)}</td></tr>
+        ${advancePaid(order) ? `<tr><td style="padding:6px 0;color:#3f7d20;">Paid online (to confirm)</td><td style="padding:6px 0;text-align:right;color:#3f7d20;">−${rupees(advancePaid(order))}</td></tr>
+        <tr><td style="padding:6px 0;font-weight:bold;">To pay on delivery</td><td style="padding:6px 0;text-align:right;font-weight:bold;">${rupees(amountDue(order))}</td></tr>` : ""}
       </table>
 
       <table role="presentation" width="100%" style="border-collapse:collapse;font-size:13px;margin-top:8px;background:#f7f9f5;border-radius:12px;">
@@ -104,7 +110,7 @@ function orderEmail(order) {
     "",
     ...order.items.map((i) => `${i.name} x${i.quantity} — ${rupees(i.price * i.quantity)}`),
     order.coupon?.discount > 0 ? `Coupon ${order.coupon.code}: −${rupees(order.coupon.discount)}` : "",
-    order.discount > 0 ? `UPI discount${order.discountPercent ? ` (${order.discountPercent}%)` : ""}: −${rupees(order.discount)}` : "",
+    order.discount > 0 ? `${cod ? "COD" : "UPI"} discount${order.discountPercent ? ` (${order.discountPercent}%)` : ""}: −${rupees(order.discount)}` : "",
     order.freeGift ? "Free surprise gift: included 🎁" : "",
     `Total: ${rupees(order.amount)}`,
     `Payment: ${paymentLine}`,

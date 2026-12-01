@@ -75,7 +75,15 @@ router.get("/stats", async (req, res) => {
     Order.aggregate([{ $group: { _id: "$status", count: { $sum: 1 } } }]),
     Order.aggregate([
       { $match: { paymentMethod: "cod", status: { $in: ["confirmed", "shipped"] } } },
-      { $group: { _id: null, total: { $sum: "$amount" } } },
+      // cash still to collect = total minus any advance already paid online
+      {
+        $group: {
+          _id: null,
+          total: {
+            $sum: { $subtract: ["$amount", { $cond: [{ $ifNull: ["$advancePaidAt", false] }, { $ifNull: ["$advance", 0] }, 0] }] },
+          },
+        },
+      },
     ]),
     Order.aggregate([
       { $match: { ...COLLECTED, createdAt: { $gte: since } } },

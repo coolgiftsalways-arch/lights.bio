@@ -260,6 +260,9 @@ export default function OrderResult({ success = false }) {
   // ==========================================
 
   const isCod = order?.paymentMethod === "cod";
+  // COD advance already paid online, and the cash still to pay on delivery
+  const advancePaid = isCod && order?.advancePaidAt ? order.advance || 0 : 0;
+  const dueOnDelivery = Math.max(0, (order?.amount || 0) - advancePaid);
 
   const step = Math.max(
     STEP_INDEX[order?.status] ?? 0,
@@ -339,7 +342,12 @@ export default function OrderResult({ success = false }) {
         <p className="result__text">
           {isCod ? (
             <>
-              Please keep <strong>{order && formatPrice(order.amount)}</strong>{" "}
+              {advancePaid > 0 && (
+                <>
+                  We received your <strong>{formatPrice(advancePaid)}</strong> — your order is confirmed.{" "}
+                </>
+              )}
+              Please keep <strong>{order && formatPrice(dueOnDelivery)}</strong>{" "}
               ready to pay in cash when your order arrives.
             </>
           ) : (
@@ -420,7 +428,7 @@ export default function OrderResult({ success = false }) {
             {order.discount > 0 && (
               <div className="receipt__line">
                 <span>
-                  UPI discount{order.discountPercent ? ` (${order.discountPercent}%)` : ""}
+                  {isCod ? "COD" : "UPI"} discount{order.discountPercent ? ` (${order.discountPercent}%)` : ""}
                 </span>
 
                 <span className="receipt__save">
@@ -439,15 +447,31 @@ export default function OrderResult({ success = false }) {
 
             {/* TOTAL */}
 
+            {advancePaid > 0 && (
+              <>
+                <div className="receipt__line">
+                  <span>Order total</span>
+
+                  <span>{formatPrice(order.amount)}</span>
+                </div>
+
+                <div className="receipt__line">
+                  <span>Paid online (to confirm)</span>
+
+                  <span className="receipt__save">−{formatPrice(advancePaid)}</span>
+                </div>
+              </>
+            )}
+
             <div className="receipt__total">
               <span>{isCod ? "To pay on delivery" : "Total paid"}</span>
 
-              <strong>{formatPrice(order.amount)}</strong>
+              <strong>{formatPrice(isCod ? dueOnDelivery : order.amount)}</strong>
             </div>
 
             {order.discount > 0 && (
               <p className="receipt__saved">
-                🎉 You saved {formatPrice(order.discount)} by paying with UPI
+                🎉 You saved {formatPrice(order.discount)} by paying with {isCod ? "Cash on Delivery" : "UPI"}
               </p>
             )}
 

@@ -4,7 +4,7 @@ import { Smartphone, Banknote, Plus, MapPin } from "lucide-react";
 import { API, cartTotal, formatPrice } from "../cart";
 import { priceOrder, couponFor, deliveryDays } from "../pricing";
 import CouponBox from "./CouponBox";
-import { useStoreConfig, upiPercentOf } from "../storeConfig";
+import { useStoreConfig, upiPercentOf, codPercentOf, codAdvanceOf } from "../storeConfig";
 import UpiPayment from "./UpiPayment";
 import "../Style/CheckoutForm.css";
 
@@ -48,7 +48,8 @@ export default function CheckoutForm({ items, payment: paymentProp, onPaymentCha
   const setPayment = onPaymentChange ?? setOwnPayment;
   const subtotal = cartTotal(items || []);
   const upiPrice = priceOrder(subtotal, "upi", upiPercent, couponFor(coupon, "upi"));
-  const codPrice = priceOrder(subtotal, "cod", upiPercent, couponFor(coupon, "cod"));
+  const codPercent = codPercentOf(storeConfig);
+  const codPrice = priceOrder(subtotal, "cod", codPercent, couponFor(coupon, "cod"), codAdvanceOf(storeConfig));
   const [errors, setErrors] = useState({});
   const [serverError, setServerError] = useState("");
   const [loading, setLoading] = useState(false);
@@ -133,10 +134,11 @@ export default function CheckoutForm({ items, payment: paymentProp, onPaymentCha
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.message || "Something went wrong. Please try again.");
 
-      if (data.paymentMethod === "cod") {
+      if (!data.paymentUrl) {
+        // COD with no advance: the order is already placed
         navigate(`/order-success?order=${data.orderId}`);
       } else {
-        setUpiOrder(data); // show QR + Pay with Razorpay
+        setUpiOrder(data); // show QR + Pay with Razorpay (UPI total, or the COD advance)
         window.scrollTo({ top: 0, behavior: "smooth" });
       }
     } catch (err) {
@@ -226,7 +228,7 @@ export default function CheckoutForm({ items, payment: paymentProp, onPaymentCha
               {campaign?.gift && <li>🎁 <b>FREE surprise gift</b> in your parcel</li>}
               <li>⚡ Faster delivery ({deliveryDays("upi")})</li>
             </ul>
-            <small>Offer valid only on UPI payments{codEnabled ? " — not on Cash on Delivery" : ""}.</small>
+            <small>This offer is for UPI payments{codEnabled ? " — Cash on Delivery has its own offer below" : ""}.</small>
           </div>
         )}
         {codEnabled && (
@@ -234,12 +236,36 @@ export default function CheckoutForm({ items, payment: paymentProp, onPaymentCha
           <input type="radio" name="payment" value="cod" checked={payment === "cod"} onChange={() => setPayment("cod")} />
           <Banknote size={22} />
           <span>
-            <strong>Cash on Delivery</strong>
+            <strong>
+              Cash on Delivery {codPrice.discount > 0 && <em className="co-pay__save">Save {codPercent}%</em>}
+            </strong>
             <small>
-              {formatPrice(codPrice.total)} {codPrice.couponDiscount > 0 ? "(coupon applied)" : "(full price)"} · Delivery: {deliveryDays("cod")}
+              {codPrice.discount > 0 ? <><s>{formatPrice(subtotal)}</s> {formatPrice(codPrice.total)}</> : formatPrice(codPrice.total)}
+              {codPrice.advance > 0
+                ? <> · Pay {formatPrice(codPrice.advance)} now, {formatPrice(codPrice.payOnDelivery)} on delivery</>
+                : <> · Delivery: {deliveryDays("cod")}</>}
             </small>
           </span>
         </label>
+        )}
+        {codEnabled && payment === "cod" && codPrice.advance > 0 && (
+          <div className="co-upi-offer co-upi-offer--active co-cod-note">
+            <strong>💵 How Cash on Delivery works</strong>
+            <ul>
+              <li>
+                Pay <b>{formatPrice(codPrice.advance)}</b> now by UPI to confirm your order
+              </li>
+              <li>
+                Pay the remaining <b>{formatPrice(codPrice.payOnDelivery)}</b> in cash when it arrives
+              </li>
+              {codPrice.discount > 0 && (
+                <li>
+                  <b>{codPercent}% OFF</b> — you save {formatPrice(codPrice.discount)}
+                </li>
+              )}
+            </ul>
+            <small>Delivery in {deliveryDays("cod")}. Your order is confirmed once the {formatPrice(codPrice.advance)} is paid.</small>
+          </div>
         )}
       </div>
 
@@ -250,7 +276,9 @@ export default function CheckoutForm({ items, payment: paymentProp, onPaymentCha
         {loading
           ? "Please wait…"
           : payment === "cod"
-            ? `Place order · ${formatPrice(codPrice.total)}`
+            ? codPrice.advance > 0
+              ? `Pay ${formatPrice(codPrice.advance)} & place order`
+              : `Place order · ${formatPrice(codPrice.total)}`
             : `Pay ${formatPrice(upiPrice.total)} with UPI`}
       </button>
       </div>

@@ -8,6 +8,8 @@ server, so a customer cannot get it on Cash on Delivery.
 ```env
 UPI_DISCOUNT_PERCENT=50      # % off every UPI order (0–90). Never applied to COD.
 COD_ENABLED=true             # false = UPI-only store (COD hidden at checkout and refused by the API)
+COD_DISCOUNT_PERCENT=25      # % off Cash on Delivery orders (0 = none)
+COD_ADVANCE=99               # ₹ paid online (Razorpay) to confirm a COD order, rest in cash (0 = none)
 
 CAMPAIGN_ENABLED=true        # turns on the offer banner, homepage popup, gift box and checkout perks
 CAMPAIGN_ENDS=2026-12-31     # optional – offer banner/popup stop after this day (India time)
@@ -40,3 +42,11 @@ Log in with `ADMIN_EMAIL` / `ADMIN_PASSWORD` from `server/.env` (plus `JWT_SECRE
   start / end dates, total and per-customer limits; pause, edit or delete them.
   Customers enter the code at checkout. The coupon comes off first, then the UPI offer % is applied.
 - **Light / dark mode** switch at the bottom of the sidebar (and in the phone top bar)
+
+## Cash on Delivery with a ₹99 advance
+
+With `COD_ADVANCE=99`, a COD order shows a ₹99 Razorpay payment (QR / link) at checkout.
+The order is confirmed, and stock is taken, only once that ₹99 is paid; the rest is collected
+in cash. The checkout, order page, tracking page, confirmation email and admin panel show
+"paid online" and "to collect on delivery", and Shiprocket is told to collect only the rest.
+Needs Razorpay keys — without them COD orders are placed with no advance.
